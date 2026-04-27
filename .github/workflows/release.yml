@@ -319,28 +319,28 @@ jobs:
           make_latest: false
           generate_release_notes: true
           body: |
-            ## BajaClaw ${{ github.ref_name }}
+            ## BojoClaw ${{ github.ref_name }}
             
-            BajaClaw - desktop AI assistant powered by BajaSeek and OpenClaw
+            BojoClaw - desktop AI assistant powered by BojoSeek and OpenClaw
             
             ### 📦 Downloads
             
             Please select the appropriate installer for your operating system and architecture:
             
             #### macOS
-            - **Apple Silicon (M1/M2/M3/M4)**: `baja-claw-*-mac-arm64.dmg`
-            - **Intel (x64)**: `baja-claw-*-mac-x64.dmg`
+            - **Apple Silicon (M1/M2/M3/M4)**: `bojo-claw-*-mac-arm64.dmg`
+            - **Intel (x64)**: `bojo-claw-*-mac-x64.dmg`
             
             #### Windows
-            - **Installer (x64)**: `baja-claw-*-win-x64.exe`
-            - **Installer (ARM64)**: `baja-claw-*-win-arm64.exe`
+            - **Installer (x64)**: `bojo-claw-*-win-x64.exe`
+            - **Installer (ARM64)**: `bojo-claw-*-win-arm64.exe`
             
             #### Linux
-            - **AppImage (x64)**: `baja-claw-*-linux-x86_64.AppImage` (Universal format, recommended)
-            - **AppImage (ARM64)**: `baja-claw-*-linux-arm64.AppImage`
-            - **Debian/Ubuntu (x64)**: `baja-claw-*-linux-amd64.deb`
-            - **Debian/Ubuntu (ARM64)**: `baja-claw-*-linux-arm64.deb`
-            - **RPM (x64)**: `baja-claw-*-linux-x86_64.rpm`
+            - **AppImage (x64)**: `bojo-claw-*-linux-x86_64.AppImage` (Universal format, recommended)
+            - **AppImage (ARM64)**: `bojo-claw-*-linux-arm64.AppImage`
+            - **Debian/Ubuntu (x64)**: `bojo-claw-*-linux-amd64.deb`
+            - **Debian/Ubuntu (ARM64)**: `bojo-claw-*-linux-arm64.deb`
+            - **RPM (x64)**: `bojo-claw-*-linux-x86_64.rpm`
             
             ### 📝 Release Notes
             
@@ -350,7 +350,7 @@ jobs:
             
             - **macOS**: On first launch, you may see "cannot verify developer". Go to System Preferences → Security & Privacy to allow the app to run
             - **Windows**: SmartScreen may block the app. Click "More info" → "Run anyway" to proceed
-            - **Linux AppImage**: First run `chmod +x baja-claw-*.AppImage` to add execute permission. On Ubuntu 22.04 you may also need `sudo apt install libfuse2`; on Ubuntu 24.04 use `sudo apt install libfuse2t64`
+            - **Linux AppImage**: First run `chmod +x bojo-claw-*.AppImage` to add execute permission. On Ubuntu 22.04 you may also need `sudo apt install libfuse2`; on Ubuntu 24.04 use `sudo apt install libfuse2t64`
             - **Linux .deb (Ubuntu 24.04)**: If installation fails due to missing dependencies, use `sudo apt install libgtk-3-0t64 libnotify4t64 libxss1t64` before installing
             
             ---
@@ -361,7 +361,7 @@ jobs:
 
   # ──────────────────────────────────────────────────────────────
   # Job: Legacy OSS publishing
-  # Disabled for BajaClaw. The old workflow uploaded legacy branded metadata
+  # Disabled for BojoClaw. The old workflow uploaded legacy branded metadata
   # to a third-party OSS feed, which can make clients see
   # unrelated ClawX updates or downgrade prompts.
   # ──────────────────────────────────────────────────────────────
@@ -448,19 +448,19 @@ jobs:
               releaseDate: $date,
               downloads: {
                 mac: {
-                  x64: ($base + "/baja-claw-" + $version + "-mac-x64.dmg"),
-                  arm64: ($base + "/baja-claw-" + $version + "-mac-arm64.dmg")
+                  x64: ($base + "/bojo-claw-" + $version + "-mac-x64.dmg"),
+                  arm64: ($base + "/bojo-claw-" + $version + "-mac-arm64.dmg")
                 },
                 win: {
-                  x64: ($base + "/baja-claw-" + $version + "-win-x64.exe"),
-                  arm64: ($base + "/baja-claw-" + $version + "-win-arm64.exe")
+                  x64: ($base + "/bojo-claw-" + $version + "-win-x64.exe"),
+                  arm64: ($base + "/bojo-claw-" + $version + "-win-arm64.exe")
                 },
                 linux: {
-                  deb_amd64: ($base + "/baja-claw-" + $version + "-linux-amd64.deb"),
-                  deb_arm64: ($base + "/baja-claw-" + $version + "-linux-arm64.deb"),
-                  appimage_x64: ($base + "/baja-claw-" + $version + "-linux-x86_64.AppImage"),
-                  appimage_arm64: ($base + "/baja-claw-" + $version + "-linux-arm64.AppImage"),
-                  rpm_x64: ($base + "/baja-claw-" + $version + "-linux-x86_64.rpm")
+                  deb_amd64: ($base + "/bojo-claw-" + $version + "-linux-amd64.deb"),
+                  deb_arm64: ($base + "/bojo-claw-" + $version + "-linux-arm64.deb"),
+                  appimage_x64: ($base + "/bojo-claw-" + $version + "-linux-x86_64.AppImage"),
+                  appimage_arm64: ($base + "/bojo-claw-" + $version + "-linux-arm64.AppImage"),
+                  rpm_x64: ($base + "/bojo-claw-" + $version + "-linux-x86_64.rpm")
                 }
               },
               changelog: $changelog
@@ -492,13 +492,13 @@ jobs:
           CHANNEL="${{ steps.version.outputs.channel }}"
 
           # Only clean the current channel's directory — never touch other channels
-          ossutil rm -r -f oss://baja-claw-disabled/${CHANNEL}/ || true
+          ossutil rm -r -f oss://bojo-claw-disabled/${CHANNEL}/ || true
 
           # Upload all files with no-cache so clients always get the freshest version
           ossutil cp -r -f \
             --meta="Cache-Control:no-cache,no-store,must-revalidate" \
             staging/${CHANNEL}/ \
-            oss://baja-claw-disabled/${CHANNEL}/
+            oss://bojo-claw-disabled/${CHANNEL}/
 
           echo "Uploaded to ${CHANNEL}/"
 
@@ -509,7 +509,7 @@ jobs:
           # Upload to permanent archive (long cache, immutable)
           ossutil cp -r \
             staging/releases/${TAG}/ \
-            oss://baja-claw-disabled/releases/${TAG}/ \
+            oss://bojo-claw-disabled/releases/${TAG}/ \
             --meta "Cache-Control:public,max-age=31536000,immutable"
 
           echo "Uploaded to releases/${TAG}/"
@@ -520,15 +520,15 @@ jobs:
           CHANNEL="${{ steps.version.outputs.channel }}"
 
           echo "=== ${CHANNEL}/ ==="
-          ossutil ls oss://baja-claw-disabled/${CHANNEL}/ --short
+          ossutil ls oss://bojo-claw-disabled/${CHANNEL}/ --short
 
           echo ""
           echo "=== releases/${TAG}/ ==="
-          ossutil ls oss://baja-claw-disabled/releases/${TAG}/ --short
+          ossutil ls oss://bojo-claw-disabled/releases/${TAG}/ --short
 
           echo ""
           echo "=== Verify release-info.json ==="
-          ossutil cp oss://baja-claw-disabled/${CHANNEL}/release-info.json /tmp/release-info.json -f
+          ossutil cp oss://bojo-claw-disabled/${CHANNEL}/release-info.json /tmp/release-info.json -f
           jq . /tmp/release-info.json
 
           echo ""
@@ -539,7 +539,7 @@ jobs:
             YML_PREFIX="${CHANNEL}"
           fi
           echo "electron-updater expects ${YML_PREFIX}-mac.yml, ${YML_PREFIX}.yml, etc. in ${CHANNEL}/:"
-          ossutil ls oss://baja-claw-disabled/${CHANNEL}/ --short | grep "${YML_PREFIX}.*\\.yml" || echo "(none found)"
+          ossutil ls oss://bojo-claw-disabled/${CHANNEL}/ --short | grep "${YML_PREFIX}.*\\.yml" || echo "(none found)"
           
           echo ""
           echo "All files uploaded and verified successfully!"
@@ -549,7 +549,7 @@ jobs:
   # Promotes the GitHub Release from pre-release to latest AFTER
   # both GitHub Release assets and OSS uploads are fully complete.
   # This ensures /releases/latest API never returns an incomplete
-  # release. BajaClaw publishes update assets through GitHub Releases only.
+  # release. BojoClaw publishes update assets through GitHub Releases only.
   # ──────────────────────────────────────────────────────────────
   finalize:
     needs: [publish]
