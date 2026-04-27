@@ -18,6 +18,8 @@ import {
   ExternalLink,
   Trash2,
   Cpu,
+  QrCode,
+  X,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { rendererExtensionRegistry } from '@/extensions/registry';
@@ -28,9 +30,18 @@ import { useAgentsStore } from '@/stores/agents';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
+import {
+  Sheet,
+  SheetClose,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+} from '@/components/ui/sheet';
 import { hostApiFetch } from '@/lib/host-api';
 import { useTranslation } from 'react-i18next';
 import logoPng from '@/assets/logo.png';
+import officialGroupQr from '@/assets/community/wecom-qr.png';
 
 type SessionBucketKey =
   | 'today'
@@ -183,6 +194,7 @@ export function Sidebar() {
 
   const { t } = useTranslation(['common', 'chat']);
   const [sessionToDelete, setSessionToDelete] = useState<{ key: string; label: string } | null>(null);
+  const [communityOpen, setCommunityOpen] = useState(false);
   const [nowMs, setNowMs] = useState(INITIAL_NOW_MS);
 
   useEffect(() => {
@@ -277,6 +289,23 @@ export function Sidebar() {
           ) : (
             <PanelLeftClose className="h-[18px] w-[18px]" />
           )}
+        </Button>
+      </div>
+
+      <div className={cn('px-3 pb-2', sidebarCollapsed && 'flex justify-center')}>
+        <Button
+          type="button"
+          variant="ghost"
+          title="官方群聊"
+          aria-label="官方群聊"
+          className={cn(
+            'h-9 rounded-md border border-white/45 bg-white/35 text-[13px] font-semibold text-foreground/82 shadow-sm backdrop-blur-sm hover:bg-white/55',
+            sidebarCollapsed ? 'w-9 px-0' : 'w-full justify-start gap-2 px-3',
+          )}
+          onClick={() => setCommunityOpen(true)}
+        >
+          <QrCode className="h-[17px] w-[17px] shrink-0 text-blue-600" strokeWidth={2} />
+          {!sidebarCollapsed && <span className="truncate">官方群聊</span>}
         </Button>
       </div>
 
@@ -438,6 +467,39 @@ export function Sidebar() {
         }}
         onCancel={() => setSessionToDelete(null)}
       />
+
+      <Sheet open={communityOpen} onOpenChange={setCommunityOpen}>
+        <SheetContent
+          side="right"
+          className="w-[360px] max-w-[92vw] border-l border-white/40 bg-[linear-gradient(135deg,#f7d252_0%,#dce8f6_52%,#e8a1b1_100%)] p-0 text-foreground"
+        >
+          <div className="relative flex min-h-full flex-col p-6">
+            <SheetClose
+              className="absolute right-4 top-4 flex h-8 w-8 items-center justify-center rounded-md border border-white/50 bg-white/35 text-foreground/70 shadow-sm transition-colors hover:bg-white/60 hover:text-foreground"
+              aria-label="关闭"
+            >
+              <X className="h-4 w-4" />
+            </SheetClose>
+            <SheetHeader className="pr-10 text-left">
+              <div className="mb-2 inline-flex h-10 w-10 items-center justify-center rounded-md bg-white/70 shadow-sm ring-1 ring-black/10">
+                <img src={logoPng} alt="BajoClaw" className="h-6 w-6" />
+              </div>
+              <SheetTitle className="text-2xl font-bold tracking-normal">BajoClaw 官方群</SheetTitle>
+              <SheetDescription className="text-sm font-medium text-foreground/68">
+                扫码加入官方群，获取安装、模型配置和 BajoSeek 连接支持。
+              </SheetDescription>
+            </SheetHeader>
+
+            <div className="mt-8 rounded-md border border-white/55 bg-white/65 p-5 shadow-sm">
+              <img
+                src={officialGroupQr}
+                alt="BajoClaw 官方群二维码"
+                className="mx-auto aspect-square w-full max-w-[260px] rounded-md bg-white p-3"
+              />
+            </div>
+          </div>
+        </SheetContent>
+      </Sheet>
     </aside>
   );
 }
