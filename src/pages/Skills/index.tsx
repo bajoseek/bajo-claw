@@ -91,20 +91,30 @@ const BAJO_NO_KEY_SKILL_SLUGS = new Set([
   'web-research',
 ]);
 
-const BAJO_FEATURED_SKILL_ORDER = [
-  'stock-research',
-  'a-share-market-scan',
-  'a-share-watchlist',
-  'a-share-policy-tracker',
-  'a-share-valuation',
-  'financial-report-analysis',
-  'portfolio-risk-review',
-  'fund-etf-analysis',
-  'cn-macro-market',
-  'cn-convertible-bond',
-  'browser-control',
-  'web-research',
-] as const;
+const BAJO_FEATURED_SKILL_ALIASES: Array<[number, string[]]> = [
+  [0, ['stock-research', 'A 股研究助手', 'A股研究助手']],
+  [1, ['a-share-market-scan', 'A 股盘面扫描', 'A股盘面扫描']],
+  [2, ['a-share-watchlist', 'A 股自选股跟踪', 'A股自选股跟踪']],
+  [3, ['a-share-policy-tracker', 'A 股政策与行业跟踪', 'A股政策与行业跟踪']],
+  [4, ['a-share-valuation', 'A 股估值对比', 'A股估值对比']],
+  [5, ['financial-report-analysis', 'A 股财报分析', 'A股财报分析']],
+  [6, ['portfolio-risk-review', 'A 股持仓风控', 'A股持仓风控']],
+  [7, ['fund-etf-analysis', 'A 股基金 ETF 分析', 'A股基金 ETF 分析']],
+  [8, ['cn-macro-market', '中国宏观与市场观察']],
+  [9, ['cn-convertible-bond', 'A 股可转债分析', 'A股可转债分析']],
+  [10, ['browser-control', '浏览器操控助手']],
+  [11, ['web-research', '联网检索助手']],
+];
+
+const BAJO_FEATURED_SKILL_RANKS = BAJO_FEATURED_SKILL_ALIASES.reduce<Record<string, number>>(
+  (acc, [rank, aliases]) => {
+    for (const alias of aliases) {
+      acc[alias.trim().toLowerCase()] = rank;
+    }
+    return acc;
+  },
+  {}
+);
 
 function isBajoManagedSkill(skill: Skill): boolean {
   const source = (skill.source || '').trim().toLowerCase();
@@ -118,9 +128,24 @@ function isBajoManagedSkill(skill: Skill): boolean {
 }
 
 function getFeaturedSkillRank(skill: Skill): number {
-  const slug = (skill.slug || skill.id || '').trim().toLowerCase();
-  const index = BAJO_FEATURED_SKILL_ORDER.indexOf(slug as typeof BAJO_FEATURED_SKILL_ORDER[number]);
-  return index === -1 ? Number.MAX_SAFE_INTEGER : index;
+  const displaySkill = getLocalizedSkill(skill);
+  const candidates = [
+    skill.slug,
+    skill.id,
+    skill.name,
+    displaySkill.name,
+    skill.baseDir?.split(/[\\/]/).filter(Boolean).pop(),
+    skill.filePath?.split(/[\\/]/).filter(Boolean).at(-2),
+  ];
+
+  for (const candidate of candidates) {
+    const key = (candidate || '').trim().toLowerCase();
+    if (key && BAJO_FEATURED_SKILL_RANKS[key] !== undefined) {
+      return BAJO_FEATURED_SKILL_RANKS[key];
+    }
+  }
+
+  return Number.MAX_SAFE_INTEGER;
 }
 
 function hasSavedSkillConfig(skill: Skill): boolean {

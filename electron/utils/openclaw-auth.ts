@@ -1030,6 +1030,30 @@ function isPlainRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
+function resolveBajoWindowsBrowserExecutable(): string | undefined {
+  if (process.platform !== 'win32') return undefined;
+  const candidates = [
+    'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe',
+    'C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe',
+    'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
+    'C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe',
+  ];
+  return candidates.find((candidate) => existsSync(candidate));
+}
+
+function ensureBajoBrowserExecutable(browser: Record<string, unknown>): boolean {
+  const currentExecutable = typeof browser.executablePath === 'string'
+    ? browser.executablePath.trim()
+    : '';
+  if (currentExecutable && existsSync(currentExecutable)) {
+    return false;
+  }
+  const executable = resolveBajoWindowsBrowserExecutable();
+  if (!executable) return false;
+  browser.executablePath = executable;
+  return true;
+}
+
 function ensureBajoWebSearchConfig(config: Record<string, unknown>): boolean {
   let changed = false;
   const tools = isPlainRecord(config.tools) ? config.tools : {};
@@ -1083,8 +1107,15 @@ function ensureBajoWebSearchConfig(config: Record<string, unknown>): boolean {
 
   if (Array.isArray(plugins.allow)) {
     const allow = (plugins.allow as unknown[]).filter((value): value is string => typeof value === 'string');
-    if (allow.length > 0 && !allow.includes('duckduckgo')) {
-      plugins.allow = [...allow, 'duckduckgo'];
+    const requiredPlugins = ['duckduckgo', 'browser'];
+    const nextAllow = [...allow];
+    for (const pluginId of requiredPlugins) {
+      if (nextAllow.length > 0 && !nextAllow.includes(pluginId)) {
+        nextAllow.push(pluginId);
+      }
+    }
+    if (nextAllow.length !== allow.length) {
+      plugins.allow = nextAllow;
       changed = true;
     }
   }
@@ -1441,6 +1472,9 @@ export async function syncBrowserConfigToOpenClaw(): Promise<void> {
       browser.defaultProfile = 'openclaw';
       changed = true;
     }
+    if (ensureBajoBrowserExecutable(browser)) {
+      changed = true;
+    }
 
     // Default ssrfPolicy to allow private network access for enterprise/internal use
     if (browser.ssrfPolicy == null) {
@@ -1571,6 +1605,10 @@ export async function batchSyncConfigFields(token: string): Promise<void> {
     }
     if (browser.defaultProfile === undefined) {
       browser.defaultProfile = 'openclaw';
+      config.browser = browser;
+      modified = true;
+    }
+    if (ensureBajoBrowserExecutable(browser)) {
       config.browser = browser;
       modified = true;
     }
