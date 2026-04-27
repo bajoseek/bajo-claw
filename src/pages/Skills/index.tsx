@@ -31,6 +31,7 @@ import { cn } from '@/lib/utils';
 import { invokeIpc } from '@/lib/api-client';
 import { hostApiFetch } from '@/lib/host-api';
 import { trackUiEvent } from '@/lib/telemetry';
+import { getLocalizedMarketplaceSkill, getLocalizedSkill, getSkillSearchText } from '@/lib/skill-localization';
 import { toast } from 'sonner';
 import type { Skill } from '@/types/skill';
 import { rendererExtensionRegistry } from '@/extensions/registry';
@@ -38,8 +39,9 @@ import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 
 const INSTALL_ERROR_CODES = new Set(['installTimeoutError', 'installRateLimitError']);
-const FETCH_ERROR_CODES = new Set(['fetchTimeoutError', 'fetchRateLimitError', 'timeoutError', 'rateLimitError']);
-const SEARCH_ERROR_CODES = new Set(['searchTimeoutError', 'searchRateLimitError', 'timeoutError', 'rateLimitError']);
+const FETCH_ERROR_CODES = new Set(['fetchTimeoutError', 'fetchRateLimitError', 'fetchUnavailableError', 'timeoutError', 'rateLimitError']);
+const SEARCH_ERROR_CODES = new Set(['searchTimeoutError', 'searchRateLimitError', 'searchUnavailableError', 'timeoutError', 'rateLimitError']);
+const BAJO_CLAW_MARKETPLACE_URL = 'https://clawd.org.cn';
 
 
 
@@ -61,11 +63,41 @@ function resolveSkillSourceLabel(skill: Skill, t: TFunction<'skills'>): string {
   }
   if (source === 'openclaw-bundled') return t('source.badge.bundled', { defaultValue: 'Bundled' });
   if (source === 'openclaw-managed') return t('source.badge.managed', { defaultValue: 'Managed' });
+  if (source === 'bajo-local') return t('source.badge.bajoLocal', { defaultValue: 'Bajo 内置' });
+  if (source === 'clawx-preinstalled') return t('source.badge.preinstalled', { defaultValue: '内置' });
   if (source === 'openclaw-workspace') return t('source.badge.workspace', { defaultValue: 'Workspace' });
   if (source === 'openclaw-extra') return t('source.badge.extra', { defaultValue: 'Extra dirs' });
   if (source === 'agents-skills-personal') return t('source.badge.agentsPersonal', { defaultValue: 'Personal .agents' });
   if (source === 'agents-skills-project') return t('source.badge.agentsProject', { defaultValue: 'Project .agents' });
   return source;
+}
+
+const BAJO_NO_KEY_SKILL_SLUGS = new Set([
+  'pdf',
+  'xlsx',
+  'docx',
+  'pptx',
+  'stock-research',
+  'financial-report-analysis',
+  'portfolio-risk-review',
+  'fund-etf-analysis',
+]);
+
+function isBajoManagedSkill(skill: Skill): boolean {
+  const source = (skill.source || '').trim().toLowerCase();
+  const slug = (skill.slug || skill.id || '').trim().toLowerCase();
+  return skill.isBundled
+    || source === 'openclaw-bundled'
+    || source === 'openclaw-managed'
+    || source === 'clawx-preinstalled'
+    || source === 'bajo-local'
+    || BAJO_NO_KEY_SKILL_SLUGS.has(slug);
+}
+
+function hasSavedSkillConfig(skill: Skill): boolean {
+  const apiKey = typeof skill.config?.apiKey === 'string' ? skill.config.apiKey.trim() : '';
+  const env = skill.config?.env;
+  return Boolean(apiKey) || Boolean(env && typeof env === 'object' && Object.keys(env as Record<string, unknown>).length > 0);
 }
 
 function SkillDetailDialog({ skill, isOpen, onClose, onToggle, onUninstall, onOpenFolder }: SkillDetailDialogProps) {
@@ -101,7 +133,7 @@ function SkillDetailDialog({ skill, isOpen, onClose, onToggle, onUninstall, onOp
 
   const handleOpenClawhub = async () => {
     if (!skill?.slug) return;
-    await invokeIpc('shell:openExternal', `https://clawhub.ai/s/${skill.slug}`);
+    await invokeIpc('shell:openExternal', `${BAJO_CLAW_MARKETPLACE_URL}/s/${skill.slug}`);
   };
 
   const handleOpenEditor = async () => {
@@ -187,6 +219,9 @@ function SkillDetailDialog({ skill, isOpen, onClose, onToggle, onUninstall, onOp
   };
 
   if (!skill) return null;
+  const displaySkill = getLocalizedSkill(skill);
+  const showAdvancedConfig = !skill.isCore && (!isBajoManagedSkill(skill) || hasSavedSkillConfig(skill));
+  const showExternalLinks = Boolean(skill.slug && !skill.isBundled && !skill.isCore && !isBajoManagedSkill(skill));
 
   return (
     <Sheet open={isOpen} onOpenChange={(open) => !open && onClose()}>
@@ -196,8 +231,8 @@ function SkillDetailDialog({ skill, isOpen, onClose, onToggle, onUninstall, onOp
       >
         {/* Scrollable Content */}
         <div className="flex-1 overflow-y-auto px-8 py-10">
-          <div className="flex flex-col items-center mb-8">
-            <div className="w-16 h-16 flex items-center justify-center rounded-full bg-white dark:bg-accent border border-black/5 dark:border-white/5 shrink-0 mb-4 relative shadow-sm">
+          <div className="bajo-panel mb-8 flex flex-col items-center px-5 py-6">
+            <div className="w-16 h-16 flex items-center justify-center rounded-md bg-white dark:bg-accent border border-black/5 dark:border-white/5 shrink-0 mb-4 relative shadow-sm">
               <span className="text-3xl">{skill.icon || '🔧'}</span>
               {skill.isCore && (
                 <div className="absolute -bottom-1 -right-1 bg-[#f3f1e9] dark:bg-card rounded-full p-1 shadow-sm border border-black/5 dark:border-white/5">
@@ -205,8 +240,8 @@ function SkillDetailDialog({ skill, isOpen, onClose, onToggle, onUninstall, onOp
                 </div>
               )}
             </div>
-            <h2 className="text-[28px] font-serif text-foreground font-normal mb-3 text-center tracking-tight">
-              {skill.name}
+            <h2 className="text-[22px] font-bold text-foreground mb-3 text-center tracking-tight">
+              {displaySkill.name}
             </h2>
             <div data-skill-detail-meta-row="1" className="flex items-center justify-center gap-2.5 mb-6 opacity-80">
               <Badge variant="secondary" className="font-mono text-[11px] font-medium px-3 py-0.5 rounded-full bg-black/[0.04] dark:bg-white/[0.08] hover:bg-black/[0.08] dark:hover:bg-white/[0.12] border-0 shadow-none text-foreground/70 transition-colors">
@@ -222,7 +257,7 @@ function SkillDetailDialog({ skill, isOpen, onClose, onToggle, onUninstall, onOp
 
             {skill.description && (
               <p className="text-[14px] text-foreground/70 font-medium leading-[1.6] text-center px-4">
-                {skill.description}
+                {displaySkill.description}
               </p>
             )}
           </div>
@@ -265,7 +300,7 @@ function SkillDetailDialog({ skill, isOpen, onClose, onToggle, onUninstall, onOp
             </div>
 
             {/* API Key Section */}
-            {!skill.isCore && (
+            {showAdvancedConfig && (
               <div className="space-y-2">
                 <h3 className="text-[13px] font-bold flex items-center gap-2 text-foreground/80">
                   <Key className="h-3.5 w-3.5 text-blue-500" />
@@ -285,7 +320,7 @@ function SkillDetailDialog({ skill, isOpen, onClose, onToggle, onUninstall, onOp
             )}
 
             {/* Environment Variables Section */}
-            {!skill.isCore && (
+            {showAdvancedConfig && (
               <div className="space-y-3">
                 <div className="flex items-center justify-between w-full">
                   <div className="flex items-center gap-2">
@@ -345,11 +380,11 @@ function SkillDetailDialog({ skill, isOpen, onClose, onToggle, onUninstall, onOp
             )}
 
             {/* External Links */}
-            {skill.slug && !skill.isBundled && !skill.isCore && (
+            {showExternalLinks && (
               <div className="flex gap-2 justify-center pt-8">
                 <Button variant="outline" size="sm" className="h-[28px] text-[11px] font-medium px-3 gap-1.5 rounded-full border-black/10 dark:border-white/10 bg-transparent hover:bg-black/5 dark:hover:bg-white/5 shadow-none text-foreground/70" onClick={handleOpenClawhub}>
                   <Globe className="h-[12px] w-[12px]" />
-                  ClawHub
+                  clawd.org.cn
                 </Button>
                 <Button variant="outline" size="sm" className="h-[28px] text-[11px] font-medium px-3 gap-1.5 rounded-full border-black/10 dark:border-white/10 bg-transparent hover:bg-black/5 dark:hover:bg-white/5 shadow-none text-foreground/70" onClick={handleOpenEditor}>
                   <FileCode className="h-[12px] w-[12px]" />
@@ -361,7 +396,7 @@ function SkillDetailDialog({ skill, isOpen, onClose, onToggle, onUninstall, onOp
 
           {/* Centered Footer Buttons */}
           <div className="pt-8 pb-4 flex items-center justify-center gap-4 w-full px-2 max-w-[340px] mx-auto">
-            {!skill.isCore && (
+            {showAdvancedConfig && (
               <Button
                 onClick={handleSaveConfig}
                 className={cn(
@@ -451,11 +486,7 @@ export function Skills() {
     const q = searchQuery.toLowerCase().trim();
     const matchesSearch =
       q.length === 0 ||
-      skill.name.toLowerCase().includes(q) ||
-      skill.description.toLowerCase().includes(q) ||
-      skill.id.toLowerCase().includes(q) ||
-      (skill.slug || '').toLowerCase().includes(q) ||
-      (skill.author || '').toLowerCase().includes(q);
+      getSkillSearchText(skill).includes(q);
 
     let matchesSource = true;
     if (selectedSource === 'built-in') {
@@ -470,7 +501,7 @@ export function Skills() {
     if (!a.enabled && b.enabled) return 1;
     if (a.isCore && !b.isCore) return -1;
     if (!a.isCore && b.isCore) return 1;
-    return a.name.localeCompare(b.name);
+    return getLocalizedSkill(a).name.localeCompare(getLocalizedSkill(b).name, 'zh-CN');
   });
 
   const sourceStats = {
@@ -623,21 +654,30 @@ export function Skills() {
       <div className="w-full max-w-5xl mx-auto flex flex-col h-full p-10 pt-16">
 
         {/* Header */}
-        <div className="flex flex-col md:flex-row md:items-start justify-between mb-6 shrink-0 gap-4">
-          <div>
-            <h1 className="text-5xl md:text-6xl font-serif text-foreground mb-3 font-normal tracking-tight" style={{ fontFamily: 'Georgia, Cambria, "Times New Roman", Times, serif' }}>
-              {t('title')}
-            </h1>
-            <p className="text-[17px] text-foreground/70 font-medium">
-              {t('subtitle')}
-            </p>
+        <div className="bajo-page-header mb-5 shrink-0 px-6 py-5">
+          <div className="flex flex-col gap-5 md:flex-row md:items-center md:justify-between">
+            <div>
+              <div className="bajo-page-kicker mb-2">OPENCLAW SKILLS</div>
+              <h1 className="mb-2 text-3xl font-bold text-foreground">
+                能力中心
+              </h1>
+              <p className="max-w-2xl text-[14px] font-medium leading-6 text-foreground/70">
+                管理内置能力、市场技能和投资分析工具，启用后即可被 BajaSeek 会话调用。
+              </p>
+            </div>
+
+            <div className="flex flex-wrap gap-2 md:justify-end">
+              <span className="bajo-stat-chip">全部 {sourceStats.all}</span>
+              <span className="bajo-stat-chip">内置 {sourceStats.builtIn}</span>
+              <span className="bajo-stat-chip">市场 {sourceStats.marketplace}</span>
+            </div>
           </div>
 
-          <div className="flex items-center gap-3 md:mt-2">
+          <div className="mt-5 flex items-center gap-3">
             {hasInstalledSkills && (
               <button
                 onClick={handleOpenSkillsFolder}
-                className="hover:bg-black/5 dark:hover:bg-white/5 transition-colors shrink-0 text-[13px] font-medium px-4 h-8 rounded-full border border-black/10 dark:border-white/10 flex items-center justify-center text-foreground/80 hover:text-foreground"
+                className="hover:bg-white/70 dark:hover:bg-white/10 transition-colors shrink-0 text-[13px] font-semibold px-4 h-8 rounded-md border border-black/10 dark:border-white/10 flex items-center justify-center text-foreground/80 hover:text-foreground bg-white/40 dark:bg-white/5"
               >
                 <FolderOpen className="h-4 w-4 mr-2" />
                 {t('openFolder')}
@@ -657,7 +697,7 @@ export function Skills() {
         )}
 
         {/* Sub Navigation and Actions */}
-        <div className="flex flex-col md:flex-row md:items-center justify-between border-b border-black/10 dark:border-white/10 pb-4 mb-4 shrink-0 gap-4">
+        <div className="bajo-toolbar flex flex-col md:flex-row md:items-center justify-between px-4 py-3 mb-4 shrink-0 gap-4">
           <div className="flex items-center flex-wrap gap-4 text-[14px]">
             <div className="relative group flex items-center bg-black/5 dark:bg-white/5 rounded-full px-3 py-1.5 focus-within:bg-black/10 transition-colors border border-transparent focus-within:border-black/10 dark:focus-within:border-white/10 mr-2">
               <Search className="h-4 w-4 shrink-0 text-muted-foreground" />
@@ -678,22 +718,37 @@ export function Skills() {
               )}
             </div>
 
-            <div className="flex items-center gap-6">
+            <div className="bajo-segmented-filter flex h-9 items-center gap-1 rounded-full border border-black/10 p-1 text-[13px] dark:border-white/10">
               <button
                 onClick={() => setSelectedSource('all')}
-                className={cn("font-medium transition-colors flex items-center gap-1.5", selectedSource === 'all' ? "text-foreground" : "text-muted-foreground hover:text-foreground")}
+                className={cn(
+                  "flex h-7 min-w-[76px] items-center justify-center gap-1.5 rounded-full border border-transparent px-3 font-medium transition-colors",
+                  selectedSource === 'all'
+                    ? "bajo-segmented-filter-active text-foreground"
+                    : "text-muted-foreground hover:bg-black/5 hover:text-foreground dark:hover:bg-white/5"
+                )}
               >
                 {t('filter.all', { count: sourceStats.all })}
               </button>
               <button
                 onClick={() => setSelectedSource('built-in')}
-                className={cn("font-medium transition-colors flex items-center gap-1.5", selectedSource === 'built-in' ? "text-foreground" : "text-muted-foreground hover:text-foreground")}
+                className={cn(
+                  "flex h-7 min-w-[76px] items-center justify-center gap-1.5 rounded-full border border-transparent px-3 font-medium transition-colors",
+                  selectedSource === 'built-in'
+                    ? "bajo-segmented-filter-active text-foreground"
+                    : "text-muted-foreground hover:bg-black/5 hover:text-foreground dark:hover:bg-white/5"
+                )}
               >
                 {t('filter.builtIn', { count: sourceStats.builtIn })}
               </button>
               <button
                 onClick={() => setSelectedSource('marketplace')}
-                className={cn("font-medium transition-colors flex items-center gap-1.5", selectedSource === 'marketplace' ? "text-foreground" : "text-muted-foreground hover:text-foreground")}
+                className={cn(
+                  "flex h-7 min-w-[76px] items-center justify-center gap-1.5 rounded-full border border-transparent px-3 font-medium transition-colors",
+                  selectedSource === 'marketplace'
+                    ? "bajo-segmented-filter-active text-foreground"
+                    : "text-muted-foreground hover:bg-black/5 hover:text-foreground dark:hover:bg-white/5"
+                )}
               >
                 {t('filter.marketplace', { count: sourceStats.marketplace })}
               </button>
@@ -761,10 +816,18 @@ export function Skills() {
                 <p>{searchQuery ? t('noSkillsSearch') : t('noSkillsAvailable')}</p>
               </div>
             ) : (
-              filteredSkills.map((skill) => (
+              filteredSkills.map((skill) => {
+                const displaySkill = getLocalizedSkill(skill);
+                const isSelected = selectedSkill?.id === skill.id;
+                return (
                 <div
                   key={skill.id}
-                  className="group flex flex-row items-center justify-between py-3.5 px-3 rounded-xl hover:bg-black/5 dark:hover:bg-white/5 transition-colors cursor-pointer border-b border-black/5 dark:border-white/5 last:border-0"
+                  className={cn(
+                    "bajo-card-hover group flex min-h-[82px] flex-row items-center justify-between px-3 py-3.5 transition-colors cursor-pointer",
+                    isSelected
+                      ? "bajo-list-item-selected"
+                      : "hover:bg-black/5 dark:hover:bg-white/5"
+                  )}
                   onClick={() => setSelectedSkill(skill)}
                 >
                   <div className="flex items-start gap-4 flex-1 overflow-hidden pr-4">
@@ -773,28 +836,20 @@ export function Skills() {
                     </div>
                     <div className="flex flex-col overflow-hidden">
                       <div className="flex items-center gap-2 mb-1">
-                        <h3 className="text-[15px] font-semibold text-foreground truncate">{skill.name}</h3>
+                        <h3 className="text-[15px] font-semibold text-foreground truncate">{displaySkill.name}</h3>
                         {skill.isCore ? (
                           <Lock className="h-3 w-3 text-muted-foreground" />
                         ) : skill.isBundled ? (
                           <Puzzle className="h-3 w-3 text-blue-500/70" />
                         ) : null}
-                        {skill.slug && skill.slug !== skill.name ? (
-                          <span className="text-[11px] font-mono px-1.5 py-0.5 rounded border border-black/10 dark:border-white/10 text-muted-foreground">
-                            {skill.slug}
-                          </span>
-                        ) : null}
                       </div>
                       <p className="text-[13.5px] text-muted-foreground line-clamp-1 pr-6 leading-relaxed">
-                        {skill.description}
+                        {displaySkill.description}
                       </p>
                       <div className="mt-1 flex items-center gap-2 text-[11px] text-foreground/55">
                         <Badge variant="secondary" className="px-1.5 py-0 h-5 text-[10px] font-medium bg-black/5 dark:bg-white/10 border-0 shadow-none">
                           {resolveSkillSourceLabel(skill, t)}
                         </Badge>
-                        <span className="truncate font-mono">
-                          {skill.baseDir || t('detail.pathUnavailable')}
-                        </span>
                       </div>
                     </div>
                   </div>
@@ -811,7 +866,8 @@ export function Skills() {
                     />
                   </div>
                 </div>
-              ))
+                );
+              })
             )}
           </div>
         </div>
@@ -823,7 +879,7 @@ export function Skills() {
           side="right"
         >
           <div className="px-7 py-6 border-b border-black/10 dark:border-white/10">
-            <h2 className="text-[24px] font-serif text-foreground font-normal tracking-tight">{t('marketplace.installDialogTitle')}</h2>
+            <h2 className="text-[22px] font-bold text-foreground tracking-tight">{t('marketplace.installDialogTitle')}</h2>
             <p className="mt-1 text-[13px] text-foreground/70">{t('marketplace.installDialogSubtitle')}</p>
             <div className="mt-4 flex flex-col md:flex-row gap-2">
               <div className="relative flex items-center bg-black/5 dark:bg-white/5 rounded-xl px-3 py-2 border border-black/10 dark:border-white/10 flex-1">
@@ -876,14 +932,15 @@ export function Skills() {
             {!searching && searchResults.length > 0 && (
               <div className="flex flex-col gap-1">
                 {searchResults.map((skill) => {
+                  const displaySkill = getLocalizedMarketplaceSkill(skill);
                   const isInstalled = safeSkills.some(s => s.id === skill.slug || s.name === skill.name);
                   const isInstallLoading = !!installing[skill.slug];
 
                   return (
                     <div
                       key={skill.slug}
-                      className="group flex flex-row items-center justify-between py-3.5 px-3 rounded-xl hover:bg-black/5 dark:hover:bg-white/5 transition-colors cursor-pointer border-b border-black/5 dark:border-white/5 last:border-0"
-                      onClick={() => invokeIpc('shell:openExternal', `https://clawhub.ai/s/${skill.slug}`)}
+                      className="bajo-card-hover group mb-2 flex flex-row items-center justify-between px-3 py-3.5 transition-colors cursor-pointer last:mb-0"
+                      onClick={() => invokeIpc('shell:openExternal', `${BAJO_CLAW_MARKETPLACE_URL}/s/${skill.slug}`)}
                     >
                       <div className="flex items-start gap-4 flex-1 overflow-hidden pr-4">
                         <div className="h-10 w-10 shrink-0 flex items-center justify-center text-xl bg-black/5 dark:bg-white/5 border border-black/5 dark:border-white/10 rounded-xl overflow-hidden">
@@ -891,13 +948,13 @@ export function Skills() {
                         </div>
                         <div className="flex flex-col overflow-hidden">
                           <div className="flex items-center gap-2 mb-1">
-                            <h3 className="text-[15px] font-semibold text-foreground truncate">{skill.name}</h3>
+                            <h3 className="text-[15px] font-semibold text-foreground truncate">{displaySkill.name}</h3>
                             {skill.author && (
                               <span className="text-xs text-muted-foreground">• {skill.author}</span>
                             )}
                           </div>
                           <p className="text-[13.5px] text-muted-foreground line-clamp-1 pr-6 leading-relaxed">
-                            {skill.description}
+                            {displaySkill.description}
                           </p>
                         </div>
                       </div>
@@ -923,9 +980,9 @@ export function Skills() {
                             size="sm"
                             onClick={() => handleInstall(skill.slug)}
                             disabled={isInstallLoading}
-                            className="h-8 px-4 rounded-full shadow-none font-medium text-xs"
+                            className="h-8 px-4 rounded-md shadow-none font-medium text-xs"
                           >
-                            {isInstallLoading ? <LoadingSpinner size="sm" /> : t('marketplace.install', 'Install')}
+                            {isInstallLoading ? <LoadingSpinner size="sm" /> : t('marketplace.install', '安装')}
                           </Button>
                         )}
                       </div>

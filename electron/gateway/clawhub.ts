@@ -75,7 +75,11 @@ export class ClawHubService {
         const entryPath = getClawHubCliEntryPath();
 
         this.cliEntryPath = entryPath;
-        if (!app.isPackaged && fs.existsSync(binPath)) {
+        const packagedNodePath = path.join(process.resourcesPath || '', 'bin', process.platform === 'win32' ? 'node.exe' : 'node');
+        if (app.isPackaged && fs.existsSync(packagedNodePath)) {
+            this.cliPath = packagedNodePath;
+            this.useNodeRunner = true;
+        } else if (!app.isPackaged && fs.existsSync(binPath)) {
             this.cliPath = binPath;
             this.useNodeRunner = false;
         } else {
@@ -178,6 +182,7 @@ export class ClawHubService {
                 shell: useShell,
                 env: {
                     ...env,
+                    CLAWHUB_CONFIG_PATH: path.join(this.workDir, '.clawhub', 'config.json'),
                     CLAWHUB_WORKDIR: this.workDir,
                 },
                 windowsHide: true,

@@ -2,9 +2,9 @@
  * Auto-Updater Module
  * Handles automatic application updates using electron-updater
  *
- * Update providers are configured in electron-builder.yml (OSS primary, GitHub fallback).
- * For prerelease channels (alpha, beta), the feed URL is overridden at runtime
- * to point at the channel-specific OSS directory (e.g. /alpha/, /beta/).
+ * Update providers are configured in electron-builder.yml.
+ * Bajo Claw intentionally avoids the legacy ClawX OSS feed so packaged builds
+ * never offer a ClawX version or a downgrade.
  */
 import { autoUpdater, UpdateInfo, ProgressInfo, UpdateDownloadedEvent } from 'electron-updater';
 import { BrowserWindow, app, ipcMain } from 'electron';
@@ -12,8 +12,9 @@ import { logger } from '../utils/logger';
 import { EventEmitter } from 'events';
 import { setQuitting } from './app-state';
 
-/** Base CDN URL (without trailing channel path) */
-const OSS_BASE_URL = 'https://oss.intelli-spectrum.com';
+/** Optional Bajo Claw update feed. Disabled unless explicitly configured. */
+const BAJO_UPDATE_FEED_URL = process.env.BAJO_CLAW_UPDATE_FEED_URL?.trim() || '';
+const BAJO_UPDATES_ENABLED = process.env.BAJO_CLAW_ENABLE_UPDATES === '1' && BAJO_UPDATE_FEED_URL.length > 0;
 
 export interface UpdateStatus {
   status: 'idle' | 'checking' | 'available' | 'not-available' | 'downloading' | 'downloaded' | 'error';
@@ -41,6 +42,32 @@ function detectChannel(version: string): string {
   return match ? match[1] : 'latest';
 }
 
+function normalizeVersion(version: string): number[] {
+  return version
+    .replace(/^v/i, '')
+    .split(/[+-]/)[0]
+    .split('.')
+    .map((part) => {
+      const parsed = Number.parseInt(part, 10);
+      return Number.isFinite(parsed) ? parsed : 0;
+    });
+}
+
+function compareVersions(left: string, right: string): number {
+  const leftParts = normalizeVersion(left);
+  const rightParts = normalizeVersion(right);
+  const maxLength = Math.max(leftParts.length, rightParts.length);
+
+  for (let index = 0; index < maxLength; index += 1) {
+    const leftPart = leftParts[index] ?? 0;
+    const rightPart = rightParts[index] ?? 0;
+    if (leftPart > rightPart) return 1;
+    if (leftPart < rightPart) return -1;
+  }
+
+  return 0;
+}
+
 export class AppUpdater extends EventEmitter {
   private mainWindow: BrowserWindow | null = null;
   private status: UpdateStatus = { status: 'idle' };
@@ -61,6 +88,7 @@ export class AppUpdater extends EventEmitter {
     
     autoUpdater.autoDownload = false;
     autoUpdater.autoInstallOnAppQuit = true;
+    autoUpdater.allowDowngrade = false;
     
     autoUpdater.logger = {
       info: (msg: string) => logger.info('[Updater]', msg),
@@ -69,23 +97,18 @@ export class AppUpdater extends EventEmitter {
       debug: (msg: string) => logger.debug('[Updater]', msg),
     };
 
-    // Override feed URL for prerelease channels so that
-    // alpha -> /alpha/alpha-mac.yml, beta -> /beta/beta-mac.yml, etc.
     const version = app.getVersion();
     const channel = detectChannel(version);
-    const feedUrl = `${OSS_BASE_URL}/${channel}`;
+    logger.info(`[Updater] Version: ${version}, channel: ${channel}, enabled=${BAJO_UPDATES_ENABLED}`);
 
-    logger.info(`[Updater] Version: ${version}, channel: ${channel}, feedUrl: ${feedUrl}`);
-
-    // Set channel so electron-updater requests the correct yml filename.
-    // e.g. channel "alpha" → requests alpha-mac.yml, channel "latest" → requests latest-mac.yml
-    autoUpdater.channel = channel;
-
-    autoUpdater.setFeedURL({
-      provider: 'generic',
-      url: feedUrl,
-      useMultipleRangeRequest: false,
-    });
+    if (BAJO_UPDATES_ENABLED) {
+      autoUpdater.channel = channel;
+      autoUpdater.setFeedURL({
+        provider: 'generic',
+        url: BAJO_UPDATE_FEED_URL,
+        useMultipleRangeRequest: false,
+      });
+    }
 
     this.setupListeners();
   }
@@ -114,6 +137,10 @@ export class AppUpdater extends EventEmitter {
     });
 
     autoUpdater.on('update-available', (info: UpdateInfo) => {
+      if (!this.isAcceptableUpdate(info)) {
+        this.updateStatus({ status: 'not-available' });
+        return;
+      }
       this.updateStatus({ status: 'available', info });
       this.emit('update-available', info);
     });
@@ -156,6 +183,18 @@ export class AppUpdater extends EventEmitter {
     this.sendToRenderer('update:status-changed', this.status);
   }
 
+  private isAcceptableUpdate(info: UpdateInfo): boolean {
+    const currentVersion = app.getVersion();
+    if (compareVersions(info.version, currentVersion) <= 0) {
+      logger.warn(
+        `[Updater] Ignoring non-newer update candidate ${info.version}; current version is ${currentVersion}.`
+      );
+      return false;
+    }
+
+    return true;
+  }
+
   /**
    * Send event to renderer process
    */
@@ -175,6 +214,11 @@ export class AppUpdater extends EventEmitter {
    */
   async checkForUpdates(): Promise<UpdateInfo | null> {
     try {
+      if (!BAJO_UPDATES_ENABLED) {
+        logger.info('[Updater] Update checking disabled; no Bajo Claw update feed configured.');
+        this.updateStatus({ status: 'not-available' });
+        return null;
+      }
       const result = await autoUpdater.checkForUpdates();
 
       // In dev mode (app not packaged), autoUpdater silently returns null
@@ -185,6 +229,11 @@ export class AppUpdater extends EventEmitter {
           status: 'error',
           error: 'Update check skipped (dev mode – app is not packaged)',
         });
+        return null;
+      }
+
+      if (result.updateInfo && !this.isAcceptableUpdate(result.updateInfo)) {
+        this.updateStatus({ status: 'not-available' });
         return null;
       }
 

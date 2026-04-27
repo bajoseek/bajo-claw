@@ -146,7 +146,7 @@ export function createRuntimeSendActions(set: ChatSet, get: ChatGet): Pick<Runti
       };
       setHistoryPollTimer(setTimeout(pollHistory, POLL_START_DELAY));
 
-      const SAFETY_TIMEOUT_MS = 90_000;
+      const SAFETY_TIMEOUT_MS = 300_000;
       const checkStuck = () => {
         const state = get();
         if (!state.sending) return;

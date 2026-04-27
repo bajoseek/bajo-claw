@@ -24,7 +24,10 @@ function getElectronApp() {
     return (require('electron') as typeof import('electron')).app;
   }
 
-  const fallbackUserData = process.env.CLAWX_USER_DATA_DIR?.trim() || join(homedir(), '.clawx');
+  const fallbackUserData =
+    process.env.BAJO_CLAW_USER_DATA_DIR?.trim()
+    || process.env.CLAWX_USER_DATA_DIR?.trim()
+    || join(homedir(), '.bajo-claw');
   const fallbackAppPath = process.cwd();
   const fallbackApp: ElectronAppLike = {
     isPackaged: false,
@@ -42,16 +45,28 @@ function getElectronApp() {
  */
 export function expandPath(path: string): string {
   if (path.startsWith('~')) {
-    return path.replace('~', homedir());
+    return path.replace('~', getOpenClawHomeDir());
   }
   return path;
+}
+
+/**
+ * Get the isolated home directory used by the embedded OpenClaw runtime.
+ *
+ * Keeping this under Bajo Claw's userData directory prevents Bajo Claw from
+ * reading or mutating a user's existing ClawX/OpenClaw configuration.
+ */
+export function getOpenClawHomeDir(): string {
+  return process.env.BAJO_CLAW_OPENCLAW_HOME?.trim()
+    || join(getDataDir(), 'openclaw-home');
 }
 
 /**
  * Get OpenClaw config directory
  */
 export function getOpenClawConfigDir(): string {
-  return join(homedir(), '.openclaw');
+  return process.env.BAJO_CLAW_OPENCLAW_DIR?.trim()
+    || join(getOpenClawHomeDir(), '.openclaw');
 }
 
 /**
@@ -62,10 +77,10 @@ export function getOpenClawSkillsDir(): string {
 }
 
 /**
- * Get ClawX config directory
+ * Get Bajo Claw config directory
  */
 export function getClawXConfigDir(): string {
-  return join(homedir(), '.clawx');
+  return join(getDataDir(), 'config');
 }
 
 /**
@@ -148,6 +163,9 @@ export function getOpenClawEntryPath(): string {
  * Get ClawHub CLI entry script path (clawdhub.js)
  */
 export function getClawHubCliEntryPath(): string {
+  if (getElectronApp().isPackaged) {
+    return join(process.resourcesPath, 'clawhub', 'node_modules', 'clawhub', 'bin', 'clawdhub.js');
+  }
   return join(getElectronApp().getAppPath(), 'node_modules', 'clawhub', 'bin', 'clawdhub.js');
 }
 

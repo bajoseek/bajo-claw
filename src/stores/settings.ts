@@ -72,7 +72,7 @@ const defaultSettings = {
   launchAtStartup: false,
   telemetryEnabled: true,
   gatewayAutoStart: true,
-  gatewayPort: 18789,
+  gatewayPort: 18799,
   proxyEnabled: false,
   proxyServer: '',
   proxyHttpServer: '',
@@ -80,7 +80,7 @@ const defaultSettings = {
   proxyAllServer: '',
   proxyBypassRules: '<local>;localhost;127.0.0.1;::1',
   updateChannel: 'stable' as UpdateChannel,
-  autoCheckUpdate: true,
+  autoCheckUpdate: false,
   autoDownloadUpdate: false,
   sidebarCollapsed: false,
   devModeUnlocked: false,
@@ -178,7 +178,7 @@ export const useSettingsStore = create<SettingsState>()(
       resetSettings: () => set(defaultSettings),
     }),
     {
-      name: 'clawx-settings',
+      name: 'bajo-claw-settings',
     }
   )
 );

@@ -4,11 +4,11 @@
  *
  * All file I/O uses async fs/promises to avoid blocking the main thread.
  */
-import { access, mkdir, readFile, writeFile, readdir, stat, rm } from 'fs/promises';
+import { access, mkdir, readFile, writeFile, rm } from 'fs/promises';
 import { constants } from 'fs';
 import { join } from 'path';
-import { homedir } from 'os';
-import { getOpenClawResolvedDir } from './paths';
+import WebSocket from 'ws';
+import { getOpenClawConfigDir, getOpenClawResolvedDir } from './paths';
 import * as logger from './logger';
 import { proxyAwareFetch } from './proxy-fetch';
 import { withConfigLock } from './config-mutex';
@@ -19,13 +19,17 @@ import {
     toOpenClawChannelType,
 } from './channel-alias';
 
-const OPENCLAW_DIR = join(homedir(), '.openclaw');
+const OPENCLAW_DIR = getOpenClawConfigDir();
 const CONFIG_FILE = join(OPENCLAW_DIR, 'openclaw.json');
+const BAJOSEEK_PLUGIN_ID = 'bajoseek';
 const WECOM_PLUGIN_ID = 'wecom';
 // Note: QQBot is a built-in channel since OpenClaw 3.31 — no plugin ID needed.
 const WECHAT_PLUGIN_ID = OPENCLAW_WECHAT_CHANNEL_TYPE;
+const BAJO_SUPPORTED_CHANNEL_IDS = new Set([BAJOSEEK_PLUGIN_ID]);
 const FEISHU_PLUGIN_ID_CANDIDATES = ['openclaw-lark', 'feishu-openclaw-plugin'] as const;
 const DEFAULT_ACCOUNT_ID = 'default';
+const BAJOSEEK_DEFAULT_WS_URL = 'wss://ws.bajoseek.com';
+const BAJOSEEK_VALIDATION_TIMEOUT_MS = 10_000;
 // Channels whose top-level schema (additionalProperties:false) does NOT
 // include `defaultAccount`.  We still use the multi-account `accounts`
 // map, but strip `defaultAccount` before persisting to avoid plugin
@@ -63,6 +67,7 @@ const BUILTIN_CHANNEL_IDS = new Set([
 const CHANNEL_UNIQUE_CREDENTIAL_KEY: Record<string, string> = {
     feishu: 'appId',
     wecom: 'botId',
+    bajoseek: 'botId',
     dingtalk: 'clientId',
     telegram: 'botToken',
     discord: 'token',
@@ -103,7 +108,7 @@ function normalizeCredentialValue(value: string): string {
 }
 
 async function resolveFeishuPluginId(): Promise<string> {
-    const extensionRoot = join(homedir(), '.openclaw', 'extensions');
+    const extensionRoot = join(OPENCLAW_DIR, 'extensions');
     for (const dirName of FEISHU_PLUGIN_ID_CANDIDATES) {
         const manifestPath = join(extensionRoot, dirName, 'openclaw.plugin.json');
         try {
@@ -122,6 +127,10 @@ async function resolveFeishuPluginId(): Promise<string> {
 
 function resolveStoredChannelType(channelType: string): string {
     return toOpenClawChannelType(channelType);
+}
+
+export function isBajoSupportedChannelType(channelType: string): boolean {
+    return BAJO_SUPPORTED_CHANNEL_IDS.has(resolveStoredChannelType(channelType));
 }
 
 function deriveLegacyWeChatRawAccountId(normalizedId: string): string | undefined {
@@ -518,6 +527,10 @@ async function ensurePluginAllowlist(currentConfig: OpenClawConfig, channelType:
         }
     }
 
+    if (channelType === BAJOSEEK_PLUGIN_ID) {
+        ensurePluginRegistration(currentConfig, BAJOSEEK_PLUGIN_ID);
+    }
+
     // Note: QQBot is a built-in channel since OpenClaw 3.31 — no plugin registration needed.
 
     if (channelType === WECHAT_PLUGIN_ID) {
@@ -635,6 +648,14 @@ function transformChannelConfig(
         delete transformedConfig.agentId;
     }
 
+    if (channelType === BAJOSEEK_PLUGIN_ID) {
+        transformedConfig.allowFrom = Array.isArray(transformedConfig.allowFrom)
+            ? transformedConfig.allowFrom
+            : ['*'];
+        transformedConfig.blockStreaming = transformedConfig.blockStreaming ?? true;
+        transformedConfig.wsUrl = BAJOSEEK_DEFAULT_WS_URL;
+    }
+
     return transformedConfig;
 }
 
@@ -743,6 +764,9 @@ export async function saveChannelConfig(
 ): Promise<void> {
     return withConfigLock(async () => {
         const resolvedChannelType = resolveStoredChannelType(channelType);
+        if (!isBajoSupportedChannelType(resolvedChannelType)) {
+            throw new Error(`Channel "${channelType}" is not supported by Bajo Claw. Supported channels: BajaSeek, WeChat.`);
+        }
         const currentConfig = await readOpenClawConfig();
         const resolvedAccountId = accountId || DEFAULT_ACCOUNT_ID;
 
@@ -842,6 +866,7 @@ export async function saveChannelConfig(
 
 export async function getChannelConfig(channelType: string, accountId?: string): Promise<ChannelConfigData | undefined> {
     const resolvedChannelType = resolveStoredChannelType(channelType);
+    if (!isBajoSupportedChannelType(resolvedChannelType)) return undefined;
     const config = await readOpenClawConfig();
     const channelSection = config.channels?.[resolvedChannelType];
     if (!channelSection) return undefined;
@@ -1010,6 +1035,9 @@ export async function deleteChannelConfig(channelType: string): Promise<void> {
             if (resolvedChannelType === 'wecom') {
                 removePluginRegistration(currentConfig, WECOM_PLUGIN_ID);
             }
+            if (resolvedChannelType === BAJOSEEK_PLUGIN_ID) {
+                removePluginRegistration(currentConfig, BAJOSEEK_PLUGIN_ID);
+            }
             syncBuiltinChannelsWithPluginAllowlist(currentConfig);
             await writeOpenClawConfig(currentConfig);
             if (isWechatChannelType(resolvedChannelType)) {
@@ -1032,7 +1060,7 @@ export async function deleteChannelConfig(channelType: string): Promise<void> {
 
         if (resolvedChannelType === 'whatsapp') {
             try {
-                const whatsappDir = join(homedir(), '.openclaw', 'credentials', 'whatsapp');
+                const whatsappDir = join(OPENCLAW_DIR, 'credentials', 'whatsapp');
                 if (await fileExists(whatsappDir)) {
                     await rm(whatsappDir, { recursive: true, force: true });
                     console.log('Deleted WhatsApp credentials directory');
@@ -1057,34 +1085,13 @@ export async function listConfiguredChannelsFromConfig(config: OpenClawConfig): 
 
     if (config.channels) {
         for (const channelType of Object.keys(config.channels)) {
+            if (!isBajoSupportedChannelType(channelType)) continue;
             const section = config.channels[channelType];
             if (section.enabled === false) continue;
             if (channelHasAnyAccount(section) || Object.keys(section).length > 0) {
                 channels.push(channelType);
             }
         }
-    }
-
-    try {
-        const whatsappDir = join(homedir(), '.openclaw', 'credentials', 'whatsapp');
-        if (await fileExists(whatsappDir)) {
-            const entries = await readdir(whatsappDir);
-            const hasSession = await (async () => {
-                for (const entry of entries) {
-                    try {
-                        const s = await stat(join(whatsappDir, entry));
-                        if (s.isDirectory()) return true;
-                    } catch { /* ignore */ }
-                }
-                return false;
-            })();
-
-            if (hasSession && !channels.includes('whatsapp')) {
-                channels.push('whatsapp');
-            }
-        }
-    } catch {
-        // Ignore errors checking whatsapp dir
     }
 
     return channels;
@@ -1108,6 +1115,7 @@ export function listConfiguredChannelAccountsFromConfig(config: OpenClawConfig):
     }
 
     for (const [channelType, section] of Object.entries(config.channels)) {
+        if (!isBajoSupportedChannelType(channelType)) continue;
         if (!section || section.enabled === false) continue;
 
         const accounts = getChannelAccountsMap(section);
@@ -1157,6 +1165,9 @@ export async function listConfiguredChannelAccounts(): Promise<Record<string, Co
 export async function setChannelDefaultAccount(channelType: string, accountId: string): Promise<void> {
     return withConfigLock(async () => {
         const resolvedChannelType = resolveStoredChannelType(channelType);
+        if (!isBajoSupportedChannelType(resolvedChannelType)) {
+            throw new Error(`Channel "${channelType}" is not supported by Bajo Claw. Supported channels: BajaSeek, WeChat.`);
+        }
         const trimmedAccountId = accountId.trim();
         if (!trimmedAccountId) {
             throw new Error('accountId is required');
@@ -1253,6 +1264,9 @@ export async function deleteAgentChannelAccounts(agentId: string, ownedChannelAc
 export async function setChannelEnabled(channelType: string, enabled: boolean): Promise<void> {
     return withConfigLock(async () => {
         const resolvedChannelType = resolveStoredChannelType(channelType);
+        if (!isBajoSupportedChannelType(resolvedChannelType)) {
+            throw new Error(`Channel "${channelType}" is not supported by Bajo Claw. Supported channels: BajaSeek, WeChat.`);
+        }
         const currentConfig = await readOpenClawConfig();
         cleanupLegacyBuiltInChannelPluginRegistration(currentConfig, resolvedChannelType);
 
@@ -1261,6 +1275,14 @@ export async function setChannelEnabled(channelType: string, enabled: boolean): 
                 await ensurePluginAllowlist(currentConfig, WECHAT_PLUGIN_ID);
             } else {
                 removePluginRegistration(currentConfig, WECHAT_PLUGIN_ID);
+            }
+        }
+
+        if (resolvedChannelType === BAJOSEEK_PLUGIN_ID) {
+            if (enabled) {
+                await ensurePluginAllowlist(currentConfig, BAJOSEEK_PLUGIN_ID);
+            } else {
+                removePluginRegistration(currentConfig, BAJOSEEK_PLUGIN_ID);
             }
         }
 
@@ -1390,6 +1412,8 @@ export async function validateChannelCredentials(
     config: Record<string, string>
 ): Promise<CredentialValidationResult> {
     switch (resolveStoredChannelType(channelType)) {
+        case BAJOSEEK_PLUGIN_ID:
+            return validateBajaSeekCredentials(config);
         case 'discord':
             return validateDiscordCredentials(config);
         case 'telegram':
@@ -1397,6 +1421,111 @@ export async function validateChannelCredentials(
         default:
             return { valid: true, errors: [], warnings: ['No online validation available for this channel type.'] };
     }
+}
+
+async function validateBajaSeekCredentials(
+    config: Record<string, string>
+): Promise<CredentialValidationResult> {
+    const botId = config.botId?.trim();
+    const token = config.token?.trim();
+    const wsUrl = BAJOSEEK_DEFAULT_WS_URL;
+
+    if (!botId) {
+        return { valid: false, errors: ['请输入 BajaSeek Bot ID'], warnings: [] };
+    }
+    if (!token) {
+        return { valid: false, errors: ['请输入 BajaSeek Token'], warnings: [] };
+    }
+    if (!/^wss?:\/\//i.test(wsUrl)) {
+        return { valid: false, errors: ['WebSocket 地址必须以 ws:// 或 wss:// 开头'], warnings: [] };
+    }
+
+    const endpoint = `${wsUrl}/ws/bot`;
+    return await new Promise<CredentialValidationResult>((resolve) => {
+        let settled = false;
+        let ws: WebSocket | null = null;
+        const finish = (result: CredentialValidationResult) => {
+            if (settled) return;
+            settled = true;
+            clearTimeout(timer);
+            try { ws?.close(); } catch {
+                // ignore close errors after validation settles
+            }
+            resolve(result);
+        };
+
+        const timer = setTimeout(() => {
+            finish({
+                valid: false,
+                errors: [`连接 BajaSeek WebSocket 超时：${endpoint}`],
+                warnings: [],
+            });
+        }, BAJOSEEK_VALIDATION_TIMEOUT_MS);
+
+        try {
+            ws = new WebSocket(endpoint, {
+                headers: {
+                    'X-Bot-Id': botId,
+                    Authorization: `Bearer ${token}`,
+                },
+            });
+        } catch (error) {
+            finish({
+                valid: false,
+                errors: [`创建 WebSocket 连接失败：${error instanceof Error ? error.message : String(error)}`],
+                warnings: [],
+            });
+            return;
+        }
+
+        ws.on('open', () => {
+            finish({
+                valid: true,
+                errors: [],
+                warnings: [`BajaSeek WebSocket 连接验证通过：${wsUrl}`],
+                details: { botId, wsUrl },
+            });
+        });
+
+        ws.on('unexpected-response', (_request, response) => {
+            const status = response.statusCode ?? 0;
+            if (status === 401 || status === 403) {
+                finish({
+                    valid: false,
+                    errors: [`认证失败（HTTP ${status}）：请检查 Bot ID 和 Token`],
+                    warnings: [],
+                });
+                return;
+            }
+            finish({
+                valid: false,
+                errors: [`BajaSeek WebSocket 握手失败（HTTP ${status}）：请确认 WebSocket 地址是否正确：${endpoint}`],
+                warnings: [],
+            });
+        });
+
+        ws.on('error', (error) => {
+            const message = error.message || String(error);
+            const dnsHint = /ENOTFOUND|getaddrinfo/i.test(message)
+                ? '域名解析失败，请确认 WebSocket 域名是否已配置。'
+                : '请确认网络、代理或 WebSocket 服务是否可访问。';
+            finish({
+                valid: false,
+                errors: [`BajaSeek WebSocket 连接失败：${message}。${dnsHint}`],
+                warnings: [],
+            });
+        });
+
+        ws.on('close', () => {
+            if (!settled) {
+                finish({
+                    valid: false,
+                    errors: ['BajaSeek WebSocket 在验证完成前关闭连接'],
+                    warnings: [],
+                });
+            }
+        });
+    });
 }
 
 async function validateDiscordCredentials(

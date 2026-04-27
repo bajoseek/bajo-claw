@@ -14,6 +14,7 @@ import {
   CHANNEL_NAMES,
   CHANNEL_META,
   getPrimaryChannels,
+  isBajoSupportedChannel,
   type ChannelType,
 } from '@/types/channel';
 import { usesPluginManagedQrAccounts } from '@/lib/channel-alias';
@@ -28,6 +29,7 @@ import dingtalkIcon from '@/assets/channels/dingtalk.svg';
 import feishuIcon from '@/assets/channels/feishu.svg';
 import wecomIcon from '@/assets/channels/wecom.svg';
 import qqIcon from '@/assets/channels/qq.svg';
+import bajoseekIcon from '@/assets/channels/bajoseek.png';
 
 interface ChannelAccountItem {
   accountId: string;
@@ -153,8 +155,8 @@ export function Channels() {
   const agentsFetchInFlightRef = useRef<Promise<void> | null>(null);
   const hasLoadedAgentsRef = useRef(false);
 
-  const displayedChannelTypes = getPrimaryChannels();
-  const visibleChannelGroups = channelGroups;
+  const displayedChannelTypes = getPrimaryChannels().filter((type) => type === 'bajoseek');
+  const visibleChannelGroups = channelGroups.filter((group) => group.channelType === 'bajoseek' && isBajoSupportedChannel(group.channelType));
   const visibleAgents = agents;
   const hasStableValue = visibleChannelGroups.length > 0 || visibleAgents.length > 0;
   const isUsingStableValue = hasStableValue && (loading || Boolean(error));
@@ -227,11 +229,7 @@ export function Channels() {
     }
     void ensureAgentsLoaded();
     try {
-      const channelsPath = configOnly
-        ? '/api/channels/accounts?mode=config'
-        : options?.probe
-          ? '/api/channels/accounts?probe=1'
-          : '/api/channels/accounts';
+      const channelsPath = '/api/channels/accounts?mode=config';
       const channelsRes = await hostApiFetch<{ success: boolean; channels?: ChannelGroupItem[]; error?: string }>(
         channelsPath
       );
@@ -363,9 +361,8 @@ export function Channels() {
     const known = displayedChannelTypes
       .map((type) => groupedByType[type])
       .filter((group): group is ChannelGroupItem => Boolean(group));
-    const unknown = visibleChannelGroups.filter((group) => !displayedChannelTypes.includes(group.channelType as ChannelType));
-    return [...known, ...unknown];
-  }, [visibleChannelGroups, displayedChannelTypes, groupedByType]);
+    return known;
+  }, [displayedChannelTypes, groupedByType]);
 
   const unsupportedGroups = displayedChannelTypes.filter((type) => !configuredTypes.includes(type));
 
@@ -518,26 +515,33 @@ export function Channels() {
   return (
     <div data-testid="channels-page" className="flex flex-col -m-6 dark:bg-background h-[calc(100vh-2.5rem)] overflow-hidden">
       <div className="w-full max-w-5xl mx-auto flex flex-col h-full p-10 pt-16">
-        <div className="flex flex-col md:flex-row md:items-start justify-between mb-12 shrink-0 gap-4">
-          <div>
-            <h1 className="text-5xl md:text-6xl font-serif text-foreground mb-3 font-normal tracking-tight" style={{ fontFamily: 'Georgia, Cambria, "Times New Roman", Times, serif' }}>
-              {t('title')}
+        <div className="bajo-page-header mb-8 shrink-0 px-6 py-5">
+          <div className="flex flex-col gap-5 md:flex-row md:items-center md:justify-between">
+          <div className="min-w-0">
+            <div className="bajo-page-kicker mb-2">BAJOSEEK BOT CHANNEL</div>
+            <h1 className="mb-2 text-3xl font-bold text-foreground">
+              BajaSeek 连接中心
             </h1>
-            <p className="text-[17px] text-foreground/70 font-medium">
-              {t('subtitle')}
+            <p className="max-w-2xl text-[14px] font-medium leading-6 text-foreground/70">
+              绑定 BajaSeek 机器人账号后，Bajo Claw 会通过内置 OpenClaw 插件接收消息、调用模型和技能，并把回复发回用户。
             </p>
           </div>
 
-          <div className="flex items-center gap-3 md:mt-2">
+          <div className="flex shrink-0 flex-col gap-3 md:items-end">
+            <div className="flex flex-wrap gap-2">
+              <span className="bajo-stat-chip">通道 {configuredGroups.length > 0 ? '已配置' : '待配置'}</span>
+              <span className="bajo-stat-chip">网关 {gatewayStatus.state === 'running' ? '运行中' : '未运行'}</span>
+            </div>
             <Button
               variant="outline"
               onClick={handleRefresh}
               disabled={gatewayStatus.state !== 'running'}
-              className="h-9 text-[13px] font-medium rounded-full px-4 border-black/10 dark:border-white/10 bg-transparent hover:bg-black/5 dark:hover:bg-white/5 shadow-none text-foreground/80 hover:text-foreground transition-colors"
+              className="h-9 rounded-md border-black/10 bg-white/40 px-4 text-[13px] font-semibold text-foreground/80 shadow-none hover:bg-white/70 dark:border-white/10 dark:bg-white/5 dark:hover:bg-white/10"
             >
               <RefreshCw className={cn('h-3.5 w-3.5 mr-2', isUsingStableValue && 'animate-spin')} />
               {t('refresh')}
             </Button>
+          </div>
           </div>
         </div>
 
@@ -641,13 +645,14 @@ export function Channels() {
           )}
 
           {configuredGroups.length > 0 && (
-            <div className="mb-12">
-              <h2 className="text-3xl font-serif text-foreground mb-6 font-normal tracking-tight" style={{ fontFamily: 'Georgia, Cambria, "Times New Roman", Times, serif' }}>
-                {t('configured')}
-              </h2>
+            <div className="mb-8">
+              <div className="mb-3 flex items-center justify-between">
+                <h2 className="text-xl font-bold text-foreground">已配置连接</h2>
+                <span className="text-[12px] font-medium text-muted-foreground">用于接收 BajaSeek Bot 消息</span>
+              </div>
               <div className="space-y-4">
                 {configuredGroups.map((group) => (
-                  <div key={group.channelType} className="rounded-2xl border border-black/10 dark:border-white/10 p-4 bg-transparent">
+                  <div key={group.channelType} className="bajo-panel p-4">
                     <div className="flex items-center justify-between gap-2 mb-3">
                       <div className="flex items-center gap-3 min-w-0">
                         <div className="h-[40px] w-[40px] shrink-0 flex items-center justify-center text-foreground bg-black/5 dark:bg-white/5 border border-black/5 dark:border-white/10 rounded-full shadow-sm">
@@ -681,7 +686,7 @@ export function Channels() {
                         <Button
                           size="sm"
                           variant="outline"
-                          className="h-8 text-xs rounded-full"
+                          className="h-8 rounded-md text-xs"
                           onClick={() => {
                             const shouldUseGeneratedAccountId = !usesPluginManagedQrAccounts(group.channelType);
                             const nextAccountId = shouldUseGeneratedAccountId
@@ -721,7 +726,7 @@ export function Channels() {
                             ? t('account.mainAccount')
                             : account.name;
                         return (
-                        <div key={`${group.channelType}-${account.accountId}`} className="rounded-xl bg-black/5 dark:bg-white/5 px-3 py-2">
+                        <div key={`${group.channelType}-${account.accountId}`} className="min-h-[52px] rounded-md border border-black/10 bg-white/30 px-3 py-2 transition-colors hover:border-blue-500/25 dark:border-white/10 dark:bg-white/5">
                           <div className="flex items-center justify-between gap-3">
                             <div className="min-w-0">
                               <div className="flex items-center gap-2">
@@ -754,7 +759,7 @@ export function Channels() {
                               <Button
                                 size="sm"
                                 variant="outline"
-                                className="h-8 text-xs rounded-full"
+                                className="h-8 rounded-md text-xs"
                                   onClick={() => {
                                     void (async () => {
                                       try {
@@ -800,11 +805,12 @@ export function Channels() {
           )}
 
           <div className="mb-8">
-            <h2 className="text-3xl font-serif text-foreground mb-6 font-normal tracking-tight" style={{ fontFamily: 'Georgia, Cambria, "Times New Roman", Times, serif' }}>
-              {t('supportedChannels')}
-            </h2>
+            <div className="mb-3 flex items-center justify-between">
+              <h2 className="text-xl font-bold text-foreground">添加 BajaSeek 通道</h2>
+              <span className="text-[12px] font-medium text-muted-foreground">按插件标准连接 Bot ID 与 Token</span>
+            </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-x-6 gap-y-4">
+            <div className="grid grid-cols-1 gap-4">
               {unsupportedGroups.map((type) => {
                 const meta = CHANNEL_META[type];
                 return (
@@ -820,7 +826,10 @@ export function Channels() {
                       setShowConfigModal(true);
                     }}
                     className={cn(
-                      'group flex items-start gap-4 p-4 rounded-2xl transition-all text-left border relative overflow-hidden bg-transparent border-transparent hover:bg-black/5 dark:hover:bg-white/5'
+                      'bajo-card-hover group relative flex min-h-[118px] items-start gap-4 overflow-hidden p-5 text-left transition-colors',
+                      selectedChannelType === type
+                        ? 'bajo-list-item-selected'
+                        : 'hover:bg-black/5 dark:hover:bg-white/5'
                     )}
                   >
                     <div className="h-[46px] w-[46px] shrink-0 flex items-center justify-center text-foreground bg-black/5 dark:bg-white/5 border border-black/5 dark:border-white/10 rounded-full shadow-sm mb-3">
@@ -898,6 +907,8 @@ export function Channels() {
 
 function ChannelLogo({ type }: { type: ChannelType }) {
   switch (type) {
+    case 'bajoseek':
+      return <img src={bajoseekIcon} alt="BajaSeek" className="w-[22px] h-[22px] dark:invert" />;
     case 'telegram':
       return <img src={telegramIcon} alt="Telegram" className="w-[22px] h-[22px] dark:invert" />;
     case 'discord':

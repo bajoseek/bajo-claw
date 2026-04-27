@@ -476,12 +476,13 @@ export function Settings() {
       <div className="w-full max-w-5xl mx-auto flex flex-col h-full p-10 pt-16">
 
         {/* Header */}
-        <div className="flex flex-col md:flex-row md:items-start justify-between mb-12 shrink-0 gap-4">
+        <div className="bajo-page-header mb-8 shrink-0 px-6 py-5">
           <div>
-            <h1 className="text-5xl md:text-6xl font-serif text-foreground mb-3 font-normal tracking-tight" style={{ fontFamily: 'Georgia, Cambria, "Times New Roman", Times, serif' }}>
+            <div className="bajo-page-kicker mb-2">BAJO CLAW SETTINGS</div>
+            <h1 className="mb-2 text-3xl font-bold text-foreground">
               {t('title')}
             </h1>
-            <p className="text-[17px] text-foreground/70 font-medium">
+            <p className="max-w-2xl text-[14px] font-medium leading-6 text-foreground/70">
               {t('subtitle')}
             </p>
           </div>
@@ -491,8 +492,8 @@ export function Settings() {
         <div className="flex-1 overflow-y-auto pr-2 pb-10 min-h-0 -mr-2 space-y-12">
 
           {/* Appearance */}
-          <div>
-            <h2 className="text-3xl font-serif text-foreground mb-6 font-normal tracking-tight" style={{ fontFamily: 'Georgia, Cambria, "Times New Roman", Times, serif' }}>
+          <div className="bajo-panel p-5">
+            <h2 className="mb-5 text-xl font-bold text-foreground">
               {t('appearance.title')}
             </h2>
             <div className="space-y-6">
@@ -558,8 +559,8 @@ export function Settings() {
           <Separator className="bg-black/5 dark:bg-white/5" />
 
           {/* Gateway */}
-          <div>
-            <h2 className="text-3xl font-serif text-foreground mb-6 font-normal tracking-tight" style={{ fontFamily: 'Georgia, Cambria, "Times New Roman", Times, serif' }}>
+          <div className="bajo-panel p-5">
+            <h2 className="mb-5 text-xl font-bold text-foreground">
               {t('gateway.title')}
             </h2>
             <div className="space-y-6">
@@ -663,8 +664,8 @@ export function Settings() {
           {devModeUnlocked && (
             <>
               <Separator className="bg-black/5 dark:bg-white/5" />
-              <div data-testid="settings-developer-section">
-                <h2 data-testid="settings-developer-title" className="text-3xl font-serif text-foreground mb-6 font-normal tracking-tight" style={{ fontFamily: 'Georgia, Cambria, "Times New Roman", Times, serif' }}>
+              <div data-testid="settings-developer-section" className="bajo-panel p-5">
+                <h2 data-testid="settings-developer-title" className="mb-5 text-xl font-bold text-foreground">
                   {t('developer.title')}
                 </h2>
                 <div className="space-y-8">
@@ -1036,8 +1037,8 @@ export function Settings() {
           <Separator className="bg-black/5 dark:bg-white/5" />
 
           {/* Updates */}
-          <div>
-            <h2 className="text-3xl font-serif text-foreground mb-6 font-normal tracking-tight" style={{ fontFamily: 'Georgia, Cambria, "Times New Roman", Times, serif' }}>
+          <div className="bajo-panel p-5">
+            <h2 className="mb-5 text-xl font-bold text-foreground">
               {t('updates.title')}
             </h2>
             <div className="space-y-6">
@@ -1077,8 +1078,8 @@ export function Settings() {
           <Separator className="bg-black/5 dark:bg-white/5" />
 
           {/* About */}
-          <div>
-            <h2 className="text-3xl font-serif text-foreground mb-6 font-normal tracking-tight" style={{ fontFamily: 'Georgia, Cambria, "Times New Roman", Times, serif' }}>
+          <div className="bajo-panel p-5">
+            <h2 className="mb-5 text-xl font-bold text-foreground">
               {t('about.title')}
             </h2>
             <div className="space-y-3 text-[14px] text-muted-foreground">
@@ -1091,21 +1092,21 @@ export function Settings() {
                 <Button
                   variant="link"
                   className="h-auto p-0 text-[14px] text-blue-500 hover:text-blue-600 font-medium"
-                  onClick={() => window.electron.openExternal('https://claw-x.com')}
+                  onClick={() => window.electron.openExternal('https://www.bajoseek.com/')}
                 >
                   {t('about.docs')}
                 </Button>
                 <Button
                   variant="link"
                   className="h-auto p-0 text-[14px] text-blue-500 hover:text-blue-600 font-medium"
-                  onClick={() => window.electron.openExternal('https://github.com/ValueCell-ai/ClawX')}
+                  onClick={() => window.electron.openExternal('https://github.com/bajoseek/openclaw-bajoseek')}
                 >
                   {t('about.github')}
                 </Button>
                 <Button
                   variant="link"
                   className="h-auto p-0 text-[14px] text-blue-500 hover:text-blue-600 font-medium"
-                  onClick={() => window.electron.openExternal('https://icnnp7d0dymg.feishu.cn/wiki/UyfOwQ2cAiJIP6kqUW8cte5Bnlc')}
+                  onClick={() => window.electron.openExternal('https://www.bajoseek.com/')}
                 >
                   {t('about.faq')}
                 </Button>

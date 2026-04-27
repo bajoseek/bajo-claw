@@ -30,7 +30,7 @@ import { Badge } from '@/components/ui/badge';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { hostApiFetch } from '@/lib/host-api';
 import { useTranslation } from 'react-i18next';
-import logoSvg from '@/assets/logo.svg';
+import logoPng from '@/assets/logo.png';
 
 type SessionBucketKey =
   | 'today'
@@ -39,6 +39,15 @@ type SessionBucketKey =
   | 'withinTwoWeeks'
   | 'withinMonth'
   | 'older';
+
+function getDisplayAgentName(agentId: string, rawName?: string): string {
+  const normalizedId = (agentId || '').trim();
+  const normalizedName = (rawName || '').trim();
+  if (normalizedId === 'main' || normalizedName.toLowerCase() === 'main agent') {
+    return '主助手';
+  }
+  return normalizedName || normalizedId;
+}
 
 interface NavItemProps {
   to: string;
@@ -58,18 +67,18 @@ function NavItem({ to, icon, label, badge, collapsed, onClick, testId }: NavItem
       data-testid={testId}
       className={({ isActive }) =>
         cn(
-          'flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-[14px] font-medium transition-colors',
-          'hover:bg-black/5 dark:hover:bg-white/5 text-foreground/80',
+          'relative flex min-h-[42px] items-center gap-3 overflow-hidden rounded-md border border-transparent px-2 py-0 text-[14px] font-semibold transition-colors',
+          'hover:border-blue-500/20 hover:bg-white/45 dark:hover:bg-white/10 text-foreground/78',
           isActive
-            ? 'bg-black/5 dark:bg-white/10 text-foreground'
+            ? 'bajo-nav-active text-foreground'
             : '',
-          collapsed && 'justify-center px-0'
+          collapsed && 'mx-auto h-10 w-10 justify-center px-0'
         )
       }
     >
       {({ isActive }) => (
         <>
-          <div className={cn("flex shrink-0 items-center justify-center", isActive ? "text-foreground" : "text-muted-foreground")}>
+          <div className={cn("bajo-nav-icon-box flex h-8 w-8 shrink-0 items-center justify-center rounded-md", isActive ? "bajo-nav-icon-active" : "text-muted-foreground")}>
             {icon}
           </div>
           {!collapsed && (
@@ -116,7 +125,6 @@ function getAgentIdFromSessionKey(sessionKey: string): string {
 export function Sidebar() {
   const sidebarCollapsed = useSettingsStore((state) => state.sidebarCollapsed);
   const setSidebarCollapsed = useSettingsStore((state) => state.setSidebarCollapsed);
-  const devModeUnlocked = useSettingsStore((state) => state.devModeUnlocked);
 
   const sessions = useChatStore((s) => s.sessions);
   const currentSessionKey = useChatStore((s) => s.currentSessionKey);
@@ -237,18 +245,25 @@ export function Sidebar() {
     <aside
       data-testid="sidebar"
       className={cn(
-        'flex min-h-0 shrink-0 flex-col overflow-hidden border-r bg-[#eae8e1]/60 dark:bg-background transition-all duration-300',
-        sidebarCollapsed ? 'w-16' : 'w-64'
+        'bajo-sidebar flex min-h-0 shrink-0 flex-col overflow-hidden border-r border-black/10 transition-all duration-300 dark:border-white/10',
+        sidebarCollapsed ? 'w-[68px]' : 'w-[248px]'
       )}
     >
       {/* Top Header Toggle */}
-      <div className={cn("flex items-center p-2 h-12", sidebarCollapsed ? "justify-center" : "justify-between")}>
+      <div className={cn("flex items-center px-3 py-3", sidebarCollapsed ? "justify-center" : "justify-between")}>
         {!sidebarCollapsed && (
-          <div className="flex items-center gap-2 px-2 overflow-hidden">
-            <img src={logoSvg} alt="ClawX" className="h-5 w-auto shrink-0" />
-            <span className="text-sm font-semibold truncate whitespace-nowrap text-foreground/90">
-              ClawX
-            </span>
+          <div className="flex min-w-0 items-center gap-3 overflow-hidden">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-white/75 shadow-sm ring-1 ring-black/10 dark:bg-white/10 dark:ring-white/10">
+              <img src={logoPng} alt="Bajo Claw" className="h-5 w-5 dark:invert" />
+            </div>
+            <div className="min-w-0">
+              <span className="block truncate whitespace-nowrap text-[14px] font-bold text-foreground">
+                Bajo Claw
+              </span>
+              <span className="block truncate text-[11px] font-medium text-foreground/55">
+                BajaSeek 智能连接端
+              </span>
+            </div>
           </div>
         )}
         <Button
@@ -266,7 +281,7 @@ export function Sidebar() {
       </div>
 
       {/* Navigation */}
-      <nav className="flex flex-col px-2 gap-0.5">
+      <nav className="flex flex-col gap-1 px-3">
         <button
           data-testid="sidebar-new-chat"
           onClick={() => {
@@ -275,47 +290,55 @@ export function Sidebar() {
             navigate('/');
           }}
           className={cn(
-            'flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-[14px] font-medium transition-colors mb-2',
-            'bg-black/5 dark:bg-accent shadow-none border border-transparent text-foreground',
+            'bajo-new-chat flex w-full items-center gap-2.5 rounded-md px-3 py-2.5 text-[14px] font-semibold transition-colors',
+            'text-white shadow-sm',
             sidebarCollapsed && 'justify-center px-0',
           )}
         >
-          <div className="flex shrink-0 items-center justify-center text-foreground/80">
+          <div className="flex shrink-0 items-center justify-center text-white">
             <Plus className="h-[18px] w-[18px]" strokeWidth={2} />
           </div>
-          {!sidebarCollapsed && <span className="flex-1 text-left overflow-hidden text-ellipsis whitespace-nowrap">{t('sidebar.newChat')}</span>}
+          {!sidebarCollapsed && <span className="flex-1 text-left overflow-hidden text-ellipsis whitespace-nowrap">新建对话</span>}
         </button>
 
-        {navItems.map((item) => (
-          <NavItem
-            key={item.to}
-            {...item}
-            collapsed={sidebarCollapsed}
-          />
-        ))}
+        <div className={cn('bajo-sidebar-panel mt-3 flex flex-col gap-1 p-1.5', sidebarCollapsed && 'items-center bg-transparent p-0 shadow-none')}>
+          {!sidebarCollapsed && (
+            <div className="px-2 pb-1 pt-1 text-[11px] font-bold tracking-[0.08em] text-foreground/55">
+              BAJO 工作台
+            </div>
+          )}
+
+          {navItems.map((item) => (
+            <NavItem
+              key={item.to}
+              {...item}
+              collapsed={sidebarCollapsed}
+            />
+          ))}
+        </div>
       </nav>
 
       {/* Session list — below Settings, only when expanded */}
       {!sidebarCollapsed && sessions.length > 0 && (
-        <div className="mt-4 flex-1 overflow-y-auto overflow-x-hidden px-2 pb-2 space-y-0.5">
+        <div className="mt-4 flex-1 overflow-y-auto overflow-x-hidden px-3 pb-2 space-y-1">
           {sessionBuckets.map((bucket) => (
             bucket.sessions.length > 0 ? (
               <div key={bucket.key} className="pt-2">
-                <div className="px-2.5 pb-1 text-[11px] font-medium text-muted-foreground/60 tracking-tight">
+                <div className="px-2.5 pb-1 text-[11px] font-semibold text-foreground/50 tracking-tight">
                   {bucket.label}
                 </div>
                 {bucket.sessions.map((s) => {
                   const agentId = getAgentIdFromSessionKey(s.key);
-                  const agentName = agentNameById[agentId] || agentId;
+                  const agentName = getDisplayAgentName(agentId, agentNameById[agentId]);
                   return (
                     <div key={s.key} className="group relative flex items-center">
                       <button
                         onClick={() => { switchSession(s.key); navigate('/'); }}
                         className={cn(
-                          'w-full text-left rounded-lg px-2.5 py-1.5 text-[13px] transition-colors pr-7',
+                          'w-full text-left rounded-md px-2.5 py-2 text-[13px] transition-colors pr-7',
                           'hover:bg-black/5 dark:hover:bg-white/5',
                           isOnChat && currentSessionKey === s.key
-                            ? 'bg-black/5 dark:bg-white/10 text-foreground font-medium'
+                            ? 'bajo-nav-active text-foreground font-medium'
                             : 'text-foreground/75',
                         )}
                       >
@@ -353,22 +376,23 @@ export function Sidebar() {
       )}
 
       {/* Footer */}
-      <div className="p-2 mt-auto">
+      <div className="mt-auto border-t border-black/10 p-3 dark:border-white/10">
+        <div className={cn('bajo-sidebar-panel flex flex-col gap-1 p-1.5', sidebarCollapsed && 'items-center bg-transparent p-0 shadow-none')}>
         <NavLink
             to="/settings"
             data-testid="sidebar-nav-settings"
             className={({ isActive }) =>
               cn(
-                'flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-[14px] font-medium transition-colors',
-                'hover:bg-black/5 dark:hover:bg-white/5 text-foreground/80',
-                isActive && 'bg-black/5 dark:bg-white/10 text-foreground',
+                'flex items-center gap-3 rounded-md px-2 py-2 text-[14px] font-semibold transition-colors',
+                'hover:border-blue-500/20 hover:bg-white/45 dark:hover:bg-white/10 text-foreground/78 border border-transparent',
+                isActive && 'bajo-nav-active text-foreground',
                 sidebarCollapsed ? 'justify-center px-0' : ''
               )
             }
           >
           {({ isActive }) => (
             <>
-              <div className={cn("flex shrink-0 items-center justify-center", isActive ? "text-foreground" : "text-muted-foreground")}>
+              <div className={cn("bajo-nav-icon-box flex h-8 w-8 shrink-0 items-center justify-center rounded-md", isActive ? "bajo-nav-icon-active" : "text-muted-foreground")}>
                 <SettingsIcon className="h-[18px] w-[18px]" strokeWidth={2} />
               </div>
               {!sidebarCollapsed && <span className="flex-1 overflow-hidden text-ellipsis whitespace-nowrap">{t('sidebar.settings')}</span>}
@@ -376,28 +400,27 @@ export function Sidebar() {
           )}
         </NavLink>
 
-        {devModeUnlocked && (
-          <Button
-            data-testid="sidebar-open-dev-console"
-            variant="ghost"
-            className={cn(
-              'flex items-center gap-2.5 rounded-lg px-2.5 py-2 h-auto text-[14px] font-medium transition-colors w-full mt-1',
-              'hover:bg-black/5 dark:hover:bg-white/5 text-foreground/80',
-              sidebarCollapsed ? 'justify-center px-0' : 'justify-start'
-            )}
-            onClick={openDevConsole}
-          >
-            <div className="flex shrink-0 items-center justify-center text-muted-foreground">
-              <Terminal className="h-[18px] w-[18px]" strokeWidth={2} />
-            </div>
-            {!sidebarCollapsed && (
-              <>
-                <span className="flex-1 text-left overflow-hidden text-ellipsis whitespace-nowrap">{t('common:sidebar.openClawPage')}</span>
-                <ExternalLink className="h-3 w-3 shrink-0 ml-auto opacity-50 text-muted-foreground" />
-              </>
-            )}
-          </Button>
-        )}
+        <Button
+          data-testid="sidebar-open-openclaw-webui"
+          variant="ghost"
+          className={cn(
+            'flex items-center gap-3 rounded-md px-2 py-2 h-auto text-[14px] font-semibold transition-colors w-full',
+            'hover:border-blue-500/20 hover:bg-white/45 dark:hover:bg-white/10 text-foreground/78 border border-transparent',
+            sidebarCollapsed ? 'justify-center px-0' : 'justify-start'
+          )}
+          onClick={openDevConsole}
+        >
+          <div className="bajo-nav-icon-box flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-muted-foreground">
+            <Terminal className="h-[18px] w-[18px]" strokeWidth={2} />
+          </div>
+          {!sidebarCollapsed && (
+            <>
+              <span className="flex-1 text-left overflow-hidden text-ellipsis whitespace-nowrap">高级控制台</span>
+              <ExternalLink className="h-3 w-3 shrink-0 ml-auto opacity-50 text-muted-foreground" />
+            </>
+          )}
+        </Button>
+        </div>
       </div>
 
       <ConfirmDialog

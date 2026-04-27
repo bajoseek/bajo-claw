@@ -36,7 +36,6 @@ import {
   getProviderIconUrl,
   normalizeProviderApiKeyInput,
   resolveProviderApiKeyForSave,
-  resolveProviderModelForSave,
   shouldShowProviderModelId,
   shouldInvertInDark,
 } from '@/lib/providers';
@@ -56,11 +55,8 @@ import { subscribeHostEvent } from '@/lib/host-events';
 
 const inputClasses = 'h-[44px] rounded-xl font-mono text-[13px] bg-[#eeece3] dark:bg-muted border-black/10 dark:border-white/10 focus-visible:ring-2 focus-visible:ring-blue-500/50 focus-visible:border-blue-500 shadow-sm transition-all text-foreground placeholder:text-foreground/40';
 const labelClasses = 'text-[14px] text-foreground/80 font-bold';
+const SHUYAN_BASE_URL = 'https://platform.shuyanai.com/v1';
 type ArkMode = 'apikey' | 'codeplan';
-
-function normalizeFallbackProviderIds(ids?: string[]): string[] {
-  return Array.from(new Set((ids ?? []).filter(Boolean)));
-}
 
 function getProtocolBaseUrlPlaceholder(
   apiProtocol: ProviderAccount['apiProtocol'],
@@ -69,6 +65,10 @@ function getProtocolBaseUrlPlaceholder(
     return 'https://api.example.com/anthropic';
   }
   return 'https://api.example.com/v1';
+}
+
+function normalizeFallbackProviderIds(ids?: string[]): string[] {
+  return Array.from(new Set((ids ?? []).filter(Boolean)));
 }
 
 function fallbackProviderIdsEqual(a?: string[], b?: string[]): boolean {
@@ -241,29 +241,37 @@ export function ProvidersSettings() {
   };
 
   return (
-    <div data-testid="providers-settings" className="space-y-6">
-      <div className="flex items-center justify-between">
-        <h2 data-testid="providers-settings-title" className="text-3xl font-serif text-foreground font-normal tracking-tight" style={{ fontFamily: 'Georgia, Cambria, "Times New Roman", Times, serif' }}>
-          {t('aiProviders.title', 'AI Providers')}
-        </h2>
-        <Button data-testid="providers-add-button" onClick={() => setShowAddDialog(true)} className="rounded-full px-5 h-9 shadow-none font-medium text-[13px]">
+    <div data-testid="providers-settings" className="space-y-5">
+      <div className="bajo-page-header px-5 py-4">
+        <div className="flex items-center justify-between gap-4">
+          <div>
+            <div className="bajo-page-kicker mb-1">MODEL GATEWAY</div>
+            <h2 data-testid="providers-settings-title" className="text-2xl font-bold text-foreground tracking-tight">
+              模型网关
+            </h2>
+            <p className="mt-1 text-[13px] font-medium text-foreground/70">
+              默认使用数言接口，也可以手动填写兼容 OpenAI 的 Base URL、API Key 和模型名称。
+            </p>
+          </div>
+          <Button data-testid="providers-add-button" onClick={() => setShowAddDialog(true)} className="bajo-button-gradient rounded-md px-5 h-9 shadow-none font-semibold text-[13px]">
           <Plus className="h-4 w-4 mr-2" />
           {t('aiProviders.add')}
-        </Button>
+          </Button>
+        </div>
       </div>
 
       {loading ? (
-        <div className="flex items-center justify-center py-12 text-muted-foreground bg-black/5 dark:bg-white/5 rounded-3xl border border-transparent border-dashed">
+        <div className="flex items-center justify-center py-12 text-muted-foreground bajo-panel border-dashed">
           <Loader2 className="h-6 w-6 animate-spin" />
         </div>
       ) : displayProviders.length === 0 ? (
-        <div data-testid="providers-empty-state" className="flex flex-col items-center justify-center py-20 text-muted-foreground bg-black/5 dark:bg-white/5 rounded-3xl border border-transparent border-dashed">
+        <div data-testid="providers-empty-state" className="flex flex-col items-center justify-center py-20 text-muted-foreground bajo-panel border-dashed">
           <Key className="h-12 w-12 mb-4 opacity-50" />
           <h3 className="text-[15px] font-medium mb-1 text-foreground">{t('aiProviders.empty.title')}</h3>
           <p className="text-[13px] text-center mb-6 max-w-sm">
             {t('aiProviders.empty.desc')}
           </p>
-          <Button onClick={() => setShowAddDialog(true)} className="rounded-full px-6 h-10 bg-[#0a84ff] hover:bg-[#007aff] text-white">
+          <Button onClick={() => setShowAddDialog(true)} className="bajo-button-gradient rounded-md px-6 h-10 text-white">
             <Plus className="h-4 w-4 mr-2" />
             {t('aiProviders.empty.cta')}
           </Button>
@@ -509,15 +517,15 @@ function ProviderCard({
     <div
       data-testid={`provider-card-${account.id}`}
       className={cn(
-        "group flex flex-col p-4 rounded-2xl transition-all relative overflow-hidden hover:bg-black/5 dark:hover:bg-white/5",
+        "bajo-card-hover group flex flex-col p-4 transition-all relative overflow-hidden",
         isDefault
-          ? "bg-black/[0.04] dark:bg-white/[0.06] border border-transparent"
-          : "bg-transparent border border-transparent"
+          ? "bajo-list-item-selected"
+          : ""
       )}
     >
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-4">
-          <div className="h-[42px] w-[42px] shrink-0 flex items-center justify-center text-foreground border border-black/5 dark:border-white/10 rounded-full bg-black/5 dark:bg-white/5 shadow-sm group-hover:scale-105 transition-transform">
+          <div className="hidden">
             {getProviderIconUrl(account.vendorId) ? (
               <img src={getProviderIconUrl(account.vendorId)} alt={typeInfo?.name || account.vendorId} className={cn('h-5 w-5', shouldInvertInDark(account.vendorId) && 'dark:invert')} />
             ) : (
@@ -921,11 +929,11 @@ function AddProviderDialog({
   onValidateKey,
   devModeUnlocked,
 }: AddProviderDialogProps) {
-  const { t, i18n } = useTranslation('settings');
-  const [selectedType, setSelectedType] = useState<ProviderType | null>(null);
-  const [name, setName] = useState('');
+  const { t } = useTranslation('settings');
+  const [selectedType, setSelectedType] = useState<ProviderType | null>('shuyan');
+  const [name, setName] = useState('BajaSeek');
   const [apiKey, setApiKey] = useState('');
-  const [baseUrl, setBaseUrl] = useState('');
+  const [baseUrl, setBaseUrl] = useState(SHUYAN_BASE_URL);
   const [modelId, setModelId] = useState('');
   const [apiProtocol, setApiProtocol] = useState<ProviderAccount['apiProtocol']>('openai-completions');
   const [showAdvancedConfig, setShowAdvancedConfig] = useState(false);
@@ -933,6 +941,8 @@ function AddProviderDialog({
   const [arkMode, setArkMode] = useState<ArkMode>('apikey');
   const [showKey, setShowKey] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [validating, setValidating] = useState(false);
+  const [validationSuccess, setValidationSuccess] = useState<string | null>(null);
   const [validationError, setValidationError] = useState<string | null>(null);
 
   // OAuth Flow State
@@ -954,7 +964,6 @@ function AddProviderDialog({
   const [authMode, setAuthMode] = useState<'oauth' | 'apikey'>('apikey');
 
   const typeInfo = PROVIDER_TYPE_INFO.find((t) => t.id === selectedType);
-  const providerDocsUrl = getProviderDocsUrl(typeInfo, i18n.language);
   const showModelIdField = shouldShowProviderModelId(typeInfo, devModeUnlocked);
   const codePlanPreset = typeInfo?.codePlanPresetBaseUrl && typeInfo?.codePlanPresetModelId
     ? {
@@ -962,19 +971,11 @@ function AddProviderDialog({
       modelId: typeInfo.codePlanPresetModelId,
     }
     : null;
-  const effectiveDocsUrl = selectedType === 'ark' && arkMode === 'codeplan'
-    ? (typeInfo?.codePlanDocsUrl || providerDocsUrl)
-    : providerDocsUrl;
   const isOAuth = typeInfo?.isOAuth ?? false;
   const supportsApiKey = typeInfo?.supportsApiKey ?? false;
   const vendorMap = new Map(vendors.map((vendor) => [vendor.id, vendor]));
   const selectedVendor = selectedType ? vendorMap.get(selectedType) : undefined;
   const showUserAgentInAddDialog = shouldShowUserAgentFieldForNewProvider(selectedType);
-  const preferredOAuthMode = selectedVendor?.supportedAuthModes.includes('oauth_browser')
-    ? 'oauth_browser'
-    : (selectedVendor?.supportedAuthModes.includes('oauth_device')
-      ? 'oauth_device'
-      : (selectedType === 'google' ? 'oauth_browser' : null));
   // Effective OAuth mode: pure OAuth providers, or dual-mode with oauth selected
   const useOAuthFlow = isOAuth && (!supportsApiKey || authMode === 'oauth');
 
@@ -1151,14 +1152,46 @@ function AddProviderDialog({
     return vendor.supportsMultipleAccounts || !existingVendorIds.has(type.id);
   });
 
-  const handleAdd = async () => {
+  const handleValidate = async () => {
     if (!selectedType) return;
 
-    const hasMinimax = existingVendorIds.has('minimax-portal') || existingVendorIds.has('minimax-portal-cn');
-    if ((selectedType === 'minimax-portal' || selectedType === 'minimax-portal-cn') && hasMinimax) {
-      toast.error(t('aiProviders.toast.minimaxConflict'));
+    const normalizedApiKey = normalizeProviderApiKeyInput(apiKey);
+    if (!baseUrl.trim()) {
+      setValidationError('请输入 Base URL');
+      setValidationSuccess(null);
       return;
     }
+    if (!normalizedApiKey) {
+      setValidationError('请输入 API Key');
+      setValidationSuccess(null);
+      return;
+    }
+    if (!modelId.trim()) {
+      setValidationError('请输入模型名称');
+      setValidationSuccess(null);
+      return;
+    }
+
+    setValidating(true);
+    setValidationError(null);
+    setValidationSuccess(null);
+    try {
+      const result = await onValidateKey(selectedType, normalizedApiKey, {
+        baseUrl: baseUrl.trim(),
+        apiProtocol: 'openai-completions',
+      });
+      if (!result.valid) {
+        setValidationError(result.error || '验证失败，请检查 Base URL 和 API Key');
+        return;
+      }
+      setValidationSuccess('验证通过，可以添加模型');
+    } finally {
+      setValidating(false);
+    }
+  };
+
+  const handleAdd = async () => {
+    if (!selectedType) return;
 
     setSaving(true);
     setValidationError(null);
@@ -1168,43 +1201,41 @@ function AddProviderDialog({
       const requiresKey = typeInfo?.requiresApiKey ?? false;
       const normalizedApiKey = normalizeProviderApiKeyInput(apiKey);
       if (requiresKey && !normalizedApiKey) {
-        setValidationError(t('aiProviders.toast.invalidKey')); // reusing invalid key msg or should add 'required' msg? null checks
+        setValidationError('请输入 API Key');
+        setSaving(false);
+        return;
+      }
+      if (!baseUrl.trim()) {
+        setValidationError('请输入 Base URL');
+        setSaving(false);
+        return;
+      }
+      if (!modelId.trim()) {
+        setValidationError('请输入模型名称');
         setSaving(false);
         return;
       }
       if (requiresKey && normalizedApiKey) {
         const result = await onValidateKey(selectedType, normalizedApiKey, {
-          baseUrl: baseUrl.trim() || undefined,
-          apiProtocol: (selectedType === 'custom' || selectedType === 'ollama') ? apiProtocol : undefined,
+          baseUrl: baseUrl.trim(),
+          apiProtocol: 'openai-completions',
         });
         if (!result.valid) {
-          setValidationError(result.error || t('aiProviders.toast.invalidKey'));
+          setValidationError(result.error || '验证失败，请检查 Base URL 和 API Key');
           setSaving(false);
           return;
         }
       }
 
-      const requiresModel = showModelIdField;
-      if (requiresModel && !modelId.trim()) {
-        setValidationError(t('aiProviders.toast.modelRequired'));
-        setSaving(false);
-        return;
-      }
-
       await onAdd(
         selectedType,
-        name || (typeInfo?.id === 'custom' ? t('aiProviders.custom') : typeInfo?.name) || selectedType,
+        modelId.trim() || name || 'BajaSeek',
         normalizedApiKey,
         {
-          baseUrl: baseUrl.trim() || undefined,
-          apiProtocol: (selectedType === 'custom' || selectedType === 'ollama') ? apiProtocol : undefined,
-          headers: userAgent.trim() ? { 'User-Agent': userAgent.trim() } : undefined,
-          model: resolveProviderModelForSave(typeInfo, modelId, devModeUnlocked),
-          authMode: useOAuthFlow ? (preferredOAuthMode || 'oauth_device') : selectedType === 'ollama'
-            ? 'local'
-            : (isOAuth && supportsApiKey && authMode === 'apikey')
-              ? 'api_key'
-              : vendorMap.get(selectedType)?.defaultAuthMode || 'api_key',
+          baseUrl: baseUrl.trim(),
+          apiProtocol: 'openai-completions',
+          model: modelId.trim(),
+          authMode: 'api_key',
         }
       );
     } catch {
@@ -1215,25 +1246,26 @@ function AddProviderDialog({
   };
 
   return (
-    <div data-testid="add-provider-dialog" className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
-      <Card className="w-full max-w-2xl max-h-[90vh] flex flex-col rounded-3xl border-0 shadow-2xl bg-[#f3f1e9] dark:bg-card overflow-hidden">
-        <CardHeader className="relative pb-2 shrink-0">
-          <CardTitle className="text-2xl font-serif font-normal">{t('aiProviders.dialog.title')}</CardTitle>
+    <div data-testid="add-provider-dialog" className="fixed inset-0 z-50 bg-black/55 flex items-center justify-center p-4">
+      <Card className="w-full max-w-2xl max-h-[90vh] flex flex-col rounded-lg border border-black/10 dark:border-white/10 shadow-2xl bg-[#f3f1e9] dark:bg-card overflow-hidden">
+        <CardHeader className="relative shrink-0 border-b border-black/10 pb-4 dark:border-white/10">
+          <div className="bajo-page-kicker mb-1">ADD MODEL</div>
+          <CardTitle className="text-2xl font-bold">添加模型</CardTitle>
           <CardDescription className="text-[15px] mt-1 text-foreground/70">
-            {t('aiProviders.dialog.desc')}
+            输入 Base URL、API Key 和模型名称来添加 BajaSeek 可用模型。
           </CardDescription>
           <Button
             data-testid="add-provider-close-button"
             variant="ghost"
             size="icon"
-            className="absolute right-4 top-4 rounded-full h-8 w-8 -mr-2 -mt-2 text-muted-foreground hover:text-foreground hover:bg-black/5 dark:hover:bg-white/5"
+            className="absolute right-4 top-4 rounded-md h-8 w-8 -mr-2 -mt-2 text-muted-foreground hover:text-foreground hover:bg-black/5 dark:hover:bg-white/5"
             onClick={onClose}
           >
             <X className="h-4 w-4" />
           </Button>
         </CardHeader>
         <CardContent className="overflow-y-auto flex-1 p-6">
-          {!selectedType ? (
+          {false ? (
             <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
               {availableTypes.map((type) => (
                 <button
@@ -1250,7 +1282,7 @@ function AddProviderDialog({
                   }}
                   className="p-4 rounded-2xl border border-black/5 dark:border-white/5 hover:bg-black/5 dark:hover:bg-white/5 transition-colors text-center group"
                 >
-                  <div className="h-12 w-12 mx-auto mb-3 flex items-center justify-center bg-black/5 dark:bg-white/5 rounded-xl shadow-sm border border-black/5 dark:border-white/5 group-hover:scale-105 transition-transform">
+                  <div className="h-12 w-12 mx-auto mb-3 flex items-center justify-center bg-black/5 dark:bg-white/5 rounded-xl shadow-sm border border-black/5 dark:border-white/5">
                     {getProviderIconUrl(type.id) ? (
                       <img src={getProviderIconUrl(type.id)} alt={type.name} className={cn('h-6 w-6', shouldInvertInDark(type.id) && 'dark:invert')} />
                     ) : (
@@ -1263,49 +1295,15 @@ function AddProviderDialog({
             </div>
           ) : (
             <div className="space-y-6">
-              <div className="flex items-center gap-3 p-4 rounded-2xl bg-white dark:bg-card border border-black/5 dark:border-white/5 shadow-sm">
-                <div className="h-10 w-10 shrink-0 flex items-center justify-center bg-black/5 dark:bg-white/5 rounded-xl">
-                  {getProviderIconUrl(selectedType!) ? (
-                    <img src={getProviderIconUrl(selectedType!)} alt={typeInfo?.name} className={cn('h-6 w-6', shouldInvertInDark(selectedType!) && 'dark:invert')} />
-                  ) : (
-                    <span className="text-xl">{typeInfo?.icon}</span>
-                  )}
-                </div>
-                <div>
-                  <p className="font-semibold text-[15px]">{typeInfo?.id === 'custom' ? t('aiProviders.custom') : typeInfo?.name}</p>
-                  <button
-                  onClick={() => {
-                    setSelectedType(null);
-                    setValidationError(null);
-                    setBaseUrl('');
-                    setModelId('');
-                    setUserAgent('');
-                    setShowAdvancedConfig(false);
-                    setArkMode('apikey');
-                  }}
-                  className="text-[13px] text-blue-500 hover:text-blue-600 font-medium"
-                >
-                    {t('aiProviders.dialog.change')}
-                  </button>
-                  {effectiveDocsUrl && (
-                    <>
-                      <span className="mx-2 text-foreground/20">|</span>
-                      <a
-                        href={effectiveDocsUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="text-[13px] text-blue-500 hover:text-blue-600 font-medium inline-flex items-center gap-1"
-                      >
-                        {t('aiProviders.dialog.customDoc')}
-                        <ExternalLink className="h-3 w-3" />
-                      </a>
-                    </>
-                  )}
-                </div>
+              <div className="rounded-2xl bg-white dark:bg-card border border-black/5 dark:border-white/5 shadow-sm p-4">
+                <p className="font-semibold text-[15px]">BajaSeek 模型接口</p>
+                <p className="text-[13px] text-muted-foreground mt-1">
+                  默认使用书言网关，也可以改成其它 OpenAI 兼容 Base URL。
+                </p>
               </div>
 
               <div className="space-y-6 bg-transparent p-0">
-                <div className="space-y-2.5">
+                {false && <div className="space-y-2.5">
                   <Label htmlFor="name" className={labelClasses}>{t('aiProviders.dialog.displayName')}</Label>
                   <Input
                     data-testid="add-provider-name-input"
@@ -1315,7 +1313,7 @@ function AddProviderDialog({
                     onChange={(e) => setName(e.target.value)}
                     className={inputClasses}
                   />
-                </div>
+                </div>}
 
                 {/* Auth mode toggle for providers supporting both */}
                 {isOAuth && supportsApiKey && (
@@ -1354,7 +1352,7 @@ function AddProviderDialog({
                           className="text-[13px] text-blue-500 hover:text-blue-600 font-medium flex items-center gap-1"
                           tabIndex={-1}
                         >
-                          {t('aiProviders.oauth.getApiKey')} <ExternalLink className="h-3 w-3" />
+                          获取 API Key <ExternalLink className="h-3 w-3" />
                         </a>
                       )}
                     </div>
@@ -1368,6 +1366,7 @@ function AddProviderDialog({
                         onChange={(e) => {
                           setApiKey(e.target.value);
                           setValidationError(null);
+                          setValidationSuccess(null);
                         }}
                         className={inputClasses}
                       />
@@ -1379,24 +1378,25 @@ function AddProviderDialog({
                         {showKey ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                       </button>
                     </div>
-                    {validationError && (
-                      <p className="text-[13px] text-red-500 font-medium">{validationError}</p>
-                    )}
                     <p className="text-[12px] text-muted-foreground">
-                      {t('aiProviders.dialog.apiKeyStored')}
+                      API Key 只保存在本机，用于连接你填写的模型服务。
                     </p>
                   </div>
                 )}
 
                 {typeInfo?.showBaseUrl && (
                   <div className="space-y-2.5">
-                    <Label htmlFor="baseUrl" className={labelClasses}>{t('aiProviders.dialog.baseUrl')}</Label>
+                    <Label htmlFor="baseUrl" className={labelClasses}>Base URL</Label>
                     <Input
                       data-testid="add-provider-base-url-input"
                       id="baseUrl"
-                      placeholder={getProtocolBaseUrlPlaceholder(apiProtocol)}
+                      placeholder={SHUYAN_BASE_URL}
                       value={baseUrl}
-                      onChange={(e) => setBaseUrl(e.target.value)}
+                      onChange={(e) => {
+                        setBaseUrl(e.target.value);
+                        setValidationError(null);
+                        setValidationSuccess(null);
+                      }}
                       className={inputClasses}
                     />
                   </div>
@@ -1404,15 +1404,16 @@ function AddProviderDialog({
 
                 {showModelIdField && (
                   <div className="space-y-2.5">
-                    <Label htmlFor="modelId" className={labelClasses}>{t('aiProviders.dialog.modelId')}</Label>
+                    <Label htmlFor="modelId" className={labelClasses}>模型名称</Label>
                     <Input
                       data-testid="add-provider-model-id-input"
                       id="modelId"
-                      placeholder={typeInfo?.modelIdPlaceholder || 'provider/model-id'}
+                      placeholder="例如 bajoseek"
                       value={modelId}
                       onChange={(e) => {
                         setModelId(e.target.value);
                         setValidationError(null);
+                        setValidationSuccess(null);
                       }}
                       className={inputClasses}
                     />
@@ -1656,17 +1657,40 @@ function AddProviderDialog({
 
               <Separator className="bg-black/10 dark:bg-white/10" />
 
+              {(validationError || validationSuccess) && (
+                <p className={cn(
+                  'text-[13px] font-medium',
+                  validationError ? 'text-red-500' : 'text-green-600 dark:text-green-400',
+                )}>
+                  {validationError || validationSuccess}
+                </p>
+              )}
+
               <div className="flex justify-end gap-3">
+                <Button
+                  data-testid="add-provider-validate-button"
+                  variant="outline"
+                  onClick={handleValidate}
+                  className="rounded-md px-8 h-[42px] text-[13px] font-semibold shadow-sm"
+                  disabled={validating || saving || !baseUrl.trim() || !apiKey.trim() || !modelId.trim()}
+                >
+                  {validating ? (
+                    <Loader2 className="h-4 w-4 animate-spin mr-2" />
+                  ) : (
+                    <Check className="h-4 w-4 mr-2" />
+                  )}
+                  验证
+                </Button>
                 <Button
                   data-testid="add-provider-submit-button"
                   onClick={handleAdd}
-                  className={cn("rounded-full px-8 h-[42px] text-[13px] font-semibold bg-[#0a84ff] hover:bg-[#007aff] text-white shadow-sm", useOAuthFlow && "hidden")}
-                  disabled={!selectedType || saving || (showModelIdField && modelId.trim().length === 0)}
+                  className={cn("bajo-button-gradient rounded-md px-8 h-[42px] text-[13px] font-semibold text-white shadow-sm", useOAuthFlow && "hidden")}
+                  disabled={!selectedType || saving || validating || !baseUrl.trim() || !apiKey.trim() || !modelId.trim()}
                 >
                   {saving ? (
                     <Loader2 className="h-4 w-4 animate-spin mr-2" />
                   ) : null}
-                  {t('aiProviders.dialog.add')}
+                  添加模型
                 </Button>
               </div>
             </div>

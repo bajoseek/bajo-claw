@@ -54,7 +54,11 @@ function mapErrorCodeToSkillErrorKey(
         ? 'installRateLimitError'
         : 'fetchRateLimitError';
   }
-  return 'rateLimitError';
+  return operation === 'search'
+    ? 'searchUnavailableError'
+    : operation === 'install'
+      ? 'installUnavailableError'
+      : 'fetchUnavailableError';
 }
 
 interface SkillsState {
@@ -178,6 +182,11 @@ export const useSkillsStore = create<SkillsState>((set, get) => ({
   },
 
   searchSkills: async (query: string) => {
+    if (query.trim().length === 0) {
+      set({ searching: false, searchError: null, searchResults: [] });
+      return;
+    }
+
     set({ searching: true, searchError: null });
     try {
       const result = await hostApiFetch<{ success: boolean; results?: MarketplaceSkill[]; error?: string }>('/api/clawhub/search', {

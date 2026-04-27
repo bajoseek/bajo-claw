@@ -7,6 +7,7 @@
  * Supported channel types
  */
 export type ChannelType =
+  | 'bajoseek'
   | 'whatsapp'
   | 'wechat'
   | 'dingtalk'
@@ -81,6 +82,7 @@ export interface ChannelMeta {
  * Channel icons mapping
  */
 export const CHANNEL_ICONS: Record<ChannelType, string> = {
+  bajoseek: 'B',
   whatsapp: '📱',
   wechat: '💬',
   dingtalk: '💬',
@@ -102,6 +104,7 @@ export const CHANNEL_ICONS: Record<ChannelType, string> = {
  * Channel display names
  */
 export const CHANNEL_NAMES: Record<ChannelType, string> = {
+  bajoseek: 'BajaSeek',
   whatsapp: 'WhatsApp',
   wechat: 'WeChat',
   dingtalk: 'DingTalk',
@@ -119,10 +122,48 @@ export const CHANNEL_NAMES: Record<ChannelType, string> = {
   qqbot: 'QQ Bot',
 };
 
+export const BAJO_SUPPORTED_CHANNELS: ChannelType[] = ['bajoseek'];
+
+export function isBajoSupportedChannel(type: string): type is ChannelType {
+  return BAJO_SUPPORTED_CHANNELS.includes(type as ChannelType);
+}
+
 /**
  * Channel metadata with configuration information
  */
 export const CHANNEL_META: Record<ChannelType, ChannelMeta> = {
+  bajoseek: {
+    id: 'bajoseek',
+    name: 'BajaSeek',
+    icon: 'B',
+    description: 'channels:meta.bajoseek.description',
+    connectionType: 'token',
+    docsUrl: 'channels:meta.bajoseek.docsUrl',
+    configFields: [
+      {
+        key: 'botId',
+        label: 'channels:meta.bajoseek.fields.botId.label',
+        type: 'text',
+        placeholder: 'channels:meta.bajoseek.fields.botId.placeholder',
+        required: true,
+        envVar: 'BAJOSEEK_BOT_ID',
+      },
+      {
+        key: 'token',
+        label: 'channels:meta.bajoseek.fields.token.label',
+        type: 'password',
+        placeholder: 'channels:meta.bajoseek.fields.token.placeholder',
+        required: true,
+        envVar: 'BAJOSEEK_TOKEN',
+      },
+    ],
+    instructions: [
+      'channels:meta.bajoseek.instructions.0',
+      'channels:meta.bajoseek.instructions.1',
+      'channels:meta.bajoseek.instructions.2',
+    ],
+    isPlugin: true,
+  },
   qqbot: {
     id: 'qqbot',
     name: 'QQ Bot',
@@ -557,12 +598,12 @@ export const CHANNEL_META: Record<ChannelType, ChannelMeta> = {
  * Get primary supported channels (non-plugin, commonly used)
  */
 export function getPrimaryChannels(): ChannelType[] {
-  return ['telegram', 'discord', 'whatsapp', 'wechat', 'dingtalk', 'feishu', 'wecom', 'qqbot'];
+  return BAJO_SUPPORTED_CHANNELS;
 }
 
 /**
  * Get all available channels including plugins
  */
 export function getAllChannels(): ChannelType[] {
-  return Object.keys(CHANNEL_META) as ChannelType[];
+  return BAJO_SUPPORTED_CHANNELS;
 }

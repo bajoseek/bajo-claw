@@ -155,7 +155,7 @@ async function resolveGatewayPort(): Promise<number> {
   }
 
   const status = await invokeViaIpc<GatewayStatusLike>('gateway:status', []);
-  const port = typeof status?.port === 'number' && status.port > 0 ? status.port : 18789;
+  const port = typeof status?.port === 'number' && status.port > 0 ? status.port : 18799;
   cachedGatewayPort = { port, expiresAt: now + 5000 };
   return port;
 }
@@ -707,7 +707,7 @@ export function createGatewayWsTransportInvoker(options: GatewayWsTransportOptio
         maxProtocol: 3,
         client: {
           id: 'openclaw-control-ui',
-          displayName: 'ClawX UI',
+          displayName: 'Bajo Claw UI',
           version: '1.0.0',
           platform: window.electron?.platform ?? 'unknown',
           mode: 'webchat',

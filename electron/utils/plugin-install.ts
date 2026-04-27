@@ -12,9 +12,9 @@ import { app } from 'electron';
 import path from 'node:path';
 import { existsSync, cpSync, copyFileSync, statSync, mkdirSync, rmSync, readFileSync, writeFileSync, readdirSync, realpathSync } from 'node:fs';
 import { readdir, stat, copyFile, mkdir } from 'node:fs/promises';
-import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { logger } from './logger';
+import { getOpenClawConfigDir } from './paths';
 
 function normalizeFsPathForWindows(filePath: string): string {
   if (process.platform !== 'win32') return filePath;
@@ -180,6 +180,7 @@ export function fixupPluginManifest(targetDir: string): void {
   // 3. Fix hardcoded plugin IDs in compiled JS entry files.
   //    The Gateway validates that the JS export's `id` matches the manifest.
   patchPluginEntryIds(targetDir);
+  patchBajaSeekDefaultWsUrl(targetDir);
 }
 
 /**
@@ -236,7 +237,144 @@ const PLUGIN_NPM_NAMES: Record<string, string> = {
   'feishu-openclaw-plugin': '@larksuite/openclaw-lark',
 
   'openclaw-weixin': '@tencent-weixin/openclaw-weixin',
+  bajoseek: '@bajoseek/openclaw-bajoseek',
 };
+
+function shouldBundlePeerDependencies(npmName: string): boolean {
+  return npmName === '@bajoseek/openclaw-bajoseek';
+}
+
+function patchBajaSeekDefaultWsUrl(targetDir: string): void {
+  const pkgPath = join(targetDir, 'package.json');
+  let pkg: Record<string, unknown>;
+  try {
+    pkg = JSON.parse(readFileSync(fsPath(pkgPath), 'utf-8'));
+  } catch {
+    return;
+  }
+  if (pkg.name !== '@bajoseek/openclaw-bajoseek') return;
+
+  for (const rel of ['src/config.ts', 'src/config.js', 'dist/config.js']) {
+    const filePath = join(targetDir, rel);
+    if (!existsSync(fsPath(filePath))) continue;
+    try {
+      const original = readFileSync(fsPath(filePath), 'utf-8');
+      const patched = original.replaceAll('ws://14.103.246.65:19090', 'wss://ws.bajoseek.com');
+      if (patched !== original) {
+        writeFileSync(fsPath(filePath), patched, 'utf-8');
+        logger.info(`[plugin] Patched BajaSeek default WebSocket URL in ${rel}`);
+      }
+    } catch {
+      // ignore optional patch failures
+    }
+  }
+}
+
+function shouldWriteNativeInstallMetadata(pluginDirName: string): boolean {
+  return pluginDirName === 'bajoseek';
+}
+
+function shouldRepairBundledInstall(pluginDirName: string, targetDir: string): boolean {
+  if (pluginDirName !== 'bajoseek') return false;
+
+  const requiredDeps = [
+    join(targetDir, 'node_modules', 'openclaw'),
+    join(targetDir, 'node_modules', 'jiti'),
+    join(targetDir, 'node_modules', '@modelcontextprotocol'),
+    join(targetDir, 'node_modules', '@agentclientprotocol'),
+  ];
+  return requiredDeps.some((depPath) => !existsSync(fsPath(depPath)));
+}
+
+function writeNativeInstallMetadata(pluginDirName: string, targetDir: string): void {
+  if (!shouldWriteNativeInstallMetadata(pluginDirName)) return;
+
+  const npmName = PLUGIN_NPM_NAMES[pluginDirName];
+  if (!npmName) return;
+
+  const configPath = join(getOpenClawConfigDir(), 'openclaw.json');
+  const pkgPath = join(targetDir, 'package.json');
+  const manifestPath = join(targetDir, 'openclaw.plugin.json');
+
+  let packageVersion: string | undefined;
+  try {
+    const pkg = JSON.parse(readFileSync(fsPath(pkgPath), 'utf-8')) as { version?: unknown };
+    if (typeof pkg.version === 'string' && pkg.version.trim()) {
+      packageVersion = pkg.version.trim();
+    }
+  } catch {
+    // Metadata is best-effort; missing package.json should not block startup.
+  }
+
+  let manifestId = pluginDirName;
+  try {
+    const manifest = JSON.parse(readFileSync(fsPath(manifestPath), 'utf-8')) as { id?: unknown };
+    if (typeof manifest.id === 'string' && manifest.id.trim()) {
+      manifestId = manifest.id.trim();
+    }
+  } catch {
+    // Use the plugin directory name fallback.
+  }
+
+  try {
+    mkdirSync(fsPath(path.dirname(configPath)), { recursive: true });
+    const existing = existsSync(fsPath(configPath))
+      ? JSON.parse(readFileSync(fsPath(configPath), 'utf-8')) as Record<string, any>
+      : {};
+
+    const plugins =
+      existing.plugins && typeof existing.plugins === 'object'
+        ? existing.plugins as Record<string, any>
+        : {};
+    const entries =
+      plugins.entries && typeof plugins.entries === 'object'
+        ? plugins.entries as Record<string, any>
+        : {};
+    const installs =
+      plugins.installs && typeof plugins.installs === 'object'
+        ? plugins.installs as Record<string, any>
+        : {};
+    const previousInstall =
+      installs[manifestId] && typeof installs[manifestId] === 'object'
+        ? installs[manifestId] as Record<string, any>
+        : {};
+
+    entries[manifestId] = {
+      ...(entries[manifestId] && typeof entries[manifestId] === 'object' ? entries[manifestId] : {}),
+      enabled: true,
+    };
+
+    installs[manifestId] = {
+      ...previousInstall,
+      source: 'npm',
+      spec: npmName,
+      installPath: targetDir,
+      ...(packageVersion ? { version: packageVersion } : {}),
+      resolvedName: npmName,
+      ...(packageVersion
+        ? {
+          resolvedVersion: packageVersion,
+          resolvedSpec: `${npmName}@${packageVersion}`,
+        }
+        : {}),
+      installedAt: typeof previousInstall.installedAt === 'string'
+        ? previousInstall.installedAt
+        : new Date().toISOString(),
+    };
+
+    existing.plugins = {
+      ...plugins,
+      enabled: true,
+      entries,
+      installs,
+    };
+
+    writeFileSync(fsPath(configPath), JSON.stringify(existing, null, 2) + '\n', 'utf-8');
+    logger.info(`[plugin] Wrote native install metadata for ${manifestId}`);
+  } catch (error) {
+    logger.warn(`[plugin] Failed to write native install metadata for ${pluginDirName}`, error);
+  }
+}
 
 // ── Version helper ───────────────────────────────────────────────────────────
 
@@ -313,8 +451,10 @@ export function copyPluginFromNodeModules(npmPkgPath: string, targetDir: string,
   const SKIP_PACKAGES = new Set(['typescript', '@playwright/test']);
   try {
     const pluginPkg = JSON.parse(readFileSync(fsPath(join(targetDir, 'package.json')), 'utf-8'));
-    for (const peer of Object.keys(pluginPkg.peerDependencies || {})) {
-      SKIP_PACKAGES.add(peer);
+    if (!shouldBundlePeerDependencies(npmName)) {
+      for (const peer of Object.keys(pluginPkg.peerDependencies || {})) {
+        SKIP_PACKAGES.add(peer);
+      }
     }
   } catch { /* ignore */ }
 
@@ -365,7 +505,8 @@ export function ensurePluginInstalled(
   candidateSources: string[],
   pluginLabel: string,
 ): { installed: boolean; warning?: string } {
-  const targetDir = join(homedir(), '.openclaw', 'extensions', pluginDirName);
+  const openclawConfigDir = getOpenClawConfigDir();
+  const targetDir = join(openclawConfigDir, 'extensions', pluginDirName);
   const targetManifest = join(targetDir, 'openclaw.plugin.json');
   const targetPkgJson = join(targetDir, 'package.json');
 
@@ -373,21 +514,29 @@ export function ensurePluginInstalled(
 
   // If already installed, check whether an upgrade is available
   if (existsSync(fsPath(targetManifest))) {
-    if (!sourceDir) return { installed: true }; // no bundled source to compare, keep existing
+    if (!sourceDir) {
+      writeNativeInstallMetadata(pluginDirName, targetDir);
+      return { installed: true }; // no bundled source to compare, keep existing
+    }
     const installedVersion = readPluginVersion(targetPkgJson);
     const sourceVersion = readPluginVersion(join(sourceDir, 'package.json'));
     if (!sourceVersion || !installedVersion || sourceVersion === installedVersion) {
-      return { installed: true }; // same version or unable to compare
+      if (shouldRepairBundledInstall(pluginDirName, targetDir)) {
+        logger.info(`[plugin] Repairing ${pluginLabel} plugin install: bundled peer dependencies are missing`);
+      } else {
+        writeNativeInstallMetadata(pluginDirName, targetDir);
+        return { installed: true }; // same version or unable to compare
+      }
+    } else {
+      logger.info(
+        `[plugin] Upgrading ${pluginLabel} plugin: ${installedVersion} → ${sourceVersion}`,
+      );
     }
-    // Version differs — fall through to overwrite install
-    logger.info(
-      `[plugin] Upgrading ${pluginLabel} plugin: ${installedVersion} → ${sourceVersion}`,
-    );
   }
 
   // Fresh install or upgrade — try bundled/build sources first
   if (sourceDir) {
-    const extensionsRoot = join(homedir(), '.openclaw', 'extensions');
+    const extensionsRoot = join(openclawConfigDir, 'extensions');
     const attempts: Array<{ attempt: number; code?: string; name?: string; message: string }> = [];
     const maxAttempts = process.platform === 'win32' ? 2 : 1;
 
@@ -400,6 +549,7 @@ export function ensurePluginInstalled(
           return { installed: false, warning: `Failed to install ${pluginLabel} plugin mirror (manifest missing).` };
         }
         fixupPluginManifest(targetDir);
+        writeNativeInstallMetadata(pluginDirName, targetDir);
         logger.info(`Installed ${pluginLabel} plugin from bundled mirror: ${sourceDir}`);
         return { installed: true };
       } catch (error) {
@@ -444,10 +594,11 @@ export function ensurePluginInstalled(
             `${installedVersion ? `: ${installedVersion} → ${sourceVersion}` : `: ${sourceVersion}`} (dev/node_modules)`,
           );
           try {
-            mkdirSync(fsPath(join(homedir(), '.openclaw', 'extensions')), { recursive: true });
+            mkdirSync(fsPath(join(openclawConfigDir, 'extensions')), { recursive: true });
             copyPluginFromNodeModules(npmPkgPath, targetDir, npmName);
             fixupPluginManifest(targetDir);
             if (existsSync(fsPath(join(targetDir, 'openclaw.plugin.json')))) {
+              writeNativeInstallMetadata(pluginDirName, targetDir);
               return { installed: true };
             }
           } catch (err) {
@@ -465,6 +616,7 @@ export function ensurePluginInstalled(
             );
           }
         } else if (existsSync(fsPath(targetManifest))) {
+          writeNativeInstallMetadata(pluginDirName, targetDir);
           return { installed: true }; // same version, already installed
         }
       }
@@ -517,6 +669,10 @@ export function ensureWeChatPluginInstalled(): { installed: boolean; warning?: s
   return ensurePluginInstalled('openclaw-weixin', buildCandidateSources('openclaw-weixin'), 'WeChat');
 }
 
+export function ensureBajaSeekPluginInstalled(): { installed: boolean; warning?: string } {
+  return ensurePluginInstalled('bajoseek', buildCandidateSources('bajoseek'), 'BajaSeek');
+}
+
 // ── Bulk startup installer ───────────────────────────────────────────────────
 
 /**
@@ -528,6 +684,7 @@ const ALL_BUNDLED_PLUGINS = [
 
   { fn: ensureFeishuPluginInstalled, label: 'Feishu' },
   { fn: ensureWeChatPluginInstalled, label: 'WeChat' },
+  { fn: ensureBajaSeekPluginInstalled, label: 'BajaSeek' },
 ] as const;
 
 /**

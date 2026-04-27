@@ -51,7 +51,7 @@ function buildRouteHandlers(): RouteHandler[] {
  * Per-session secret token used to authenticate Host API requests.
  * Generated once at server start and shared with the renderer via IPC.
  * This prevents cross-origin attackers from reading sensitive data even
- * if they can reach 127.0.0.1:13210 (the CORS wildcard alone is not
+ * if they can reach 127.0.0.1:13211 (the CORS wildcard alone is not
  * sufficient because browsers attach the Origin header but not a secret).
  */
 let hostApiToken: string = '';
@@ -120,7 +120,7 @@ export function startHostApiServer(ctx: HostApiContext, port = getPort('CLAWX_HO
       logger.error(
         `Host API server failed to bind port ${port}: ${error.message}. ` +
         'On Windows this is often caused by Hyper-V reserving the port range. ' +
-        `Set CLAWX_PORT_CLAWX_HOST_API env var to override the default port.`,
+        `Set BAJO_CLAW_PORT_CLAWX_HOST_API env var to override the default port.`,
       );
     } else {
       logger.error('Host API server error:', error);

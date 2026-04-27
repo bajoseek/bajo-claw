@@ -150,7 +150,7 @@ function isDuplicateChatEvent(eventState: string, event: Record<string, unknown>
 // [media attached: <path> ...] reference in the Gateway's user message text).
 // Keying by path avoids the race condition of keying by runId (which is only
 // available after the RPC returns, but history may load before that).
-const IMAGE_CACHE_KEY = 'clawx:image-cache';
+const IMAGE_CACHE_KEY = 'bajo-claw:image-cache';
 const IMAGE_CACHE_MAX = 100; // max entries to prevent unbounded growth
 
 function loadImageCache(): Map<string, AttachedFileMeta> {
@@ -1176,6 +1176,10 @@ function isRecoverableChatSendTimeout(error: string): boolean {
   return error.includes('RPC timeout: chat.send');
 }
 
+function isBenignHistoryLoadFailure(error: unknown): boolean {
+  return classifyHistoryStartupRetryError(error) !== null;
+}
+
 function collectToolUpdates(message: unknown, eventState: string): ToolStatus[] {
   const updates: ToolStatus[] = [];
   const toolResultUpdate = extractToolResultUpdate(message, eventState);
@@ -1581,13 +1585,13 @@ export const useChatStore = create<ChatState>((set, get) => ({
         });
       };
 
-      const applyLoadFailure = (errorMessage: string | null) => {
+      const applyLoadFailure = (errorMessage: string | null, suppressError = false) => {
         if (!isCurrentSession()) return;
         set((state) => {
           const hasMessages = state.messages.length > 0;
           return {
             loading: false,
-            error: !quiet && errorMessage ? errorMessage : state.error,
+            error: !quiet && errorMessage && !suppressError ? errorMessage : state.error,
             ...(hasMessages ? {} : { messages: [] as RawMessage[] }),
           };
         });
@@ -1750,7 +1754,8 @@ export const useChatStore = create<ChatState>((set, get) => ({
             _foregroundHistoryLoadSeen.add(currentSessionKey);
           }
         } else {
-          if (isCurrentSession() && isInitialForegroundLoad && classifyHistoryStartupRetryError(lastError)) {
+          const benignHistoryFailure = isBenignHistoryLoadFailure(lastError);
+          if (isCurrentSession() && isInitialForegroundLoad && benignHistoryFailure) {
             console.warn('[chat.history] startup retry exhausted', {
               sessionKey: currentSessionKey,
               gatewayState: useGatewayStore.getState().status.state,
@@ -1768,6 +1773,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
             applyLoadFailure(
               (lastError instanceof Error ? lastError.message : String(lastError))
               || 'Failed to load chat history',
+              benignHistoryFailure,
             );
           }
         }
@@ -1780,7 +1786,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
             _foregroundHistoryLoadSeen.add(currentSessionKey);
           }
         } else {
-          applyLoadFailure(String(err));
+          applyLoadFailure(String(err), isBenignHistoryLoadFailure(err));
         }
       }
     })();
@@ -1884,7 +1890,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
     };
     _historyPollTimer = setTimeout(pollHistory, POLL_START_DELAY);
 
-    const SAFETY_TIMEOUT_MS = 90_000;
+    const SAFETY_TIMEOUT_MS = 300_000;
     const checkStuck = () => {
       const state = get();
       if (!state.sending) return;
@@ -2047,7 +2053,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
       || resolvedState === 'error' || resolvedState === 'aborted';
     if (hasUsefulData) {
       clearHistoryPoll();
-      // Adopt run started from another client (e.g. console at 127.0.0.1:18789):
+      // Adopt run started from another client (e.g. console at 127.0.0.1:18799):
       // show loading/streaming in the app when this session has an active run.
       const { sending } = get();
       if (!sending && runId) {

@@ -4,7 +4,12 @@ import 'zx/globals';
 
 const ROOT_DIR = path.resolve(__dirname, '..');
 const NODE_VERSION = '22.16.0';
-const BASE_URL = `https://nodejs.org/dist/v${NODE_VERSION}`;
+const BASE_URLS = process.env.NODE_DOWNLOAD_BASE_URL
+  ? [process.env.NODE_DOWNLOAD_BASE_URL]
+  : [
+      `https://npmmirror.com/mirrors/node/v${NODE_VERSION}`,
+      `https://nodejs.org/dist/v${NODE_VERSION}`,
+    ];
 const OUTPUT_BASE = path.join(ROOT_DIR, 'resources', 'bin');
 
 const TARGETS = {
@@ -19,8 +24,26 @@ const TARGETS = {
 };
 
 const PLATFORM_GROUPS = {
-  win: ['win32-x64', 'win32-arm64'],
+  win: ['win32-x64'],
 };
+
+async function downloadBufferWithRetry(url, attempts = 4) {
+  let lastError;
+  for (let attempt = 1; attempt <= attempts; attempt++) {
+    try {
+      const response = await fetch(url, { signal: AbortSignal.timeout(300_000) });
+      if (!response.ok) throw new Error(`Failed to download: ${response.statusText}`);
+      return Buffer.from(await response.arrayBuffer());
+    } catch (error) {
+      lastError = error;
+      if (attempt < attempts) {
+        echo(chalk.yellow`   Download attempt ${attempt} failed, retrying...`);
+        await new Promise((resolve) => setTimeout(resolve, 1500 * attempt));
+      }
+    }
+  }
+  throw lastError;
+}
 
 async function setupTarget(id) {
   const target = TARGETS[id];
@@ -32,13 +55,17 @@ async function setupTarget(id) {
   const targetDir = path.join(OUTPUT_BASE, id);
   const tempDir = path.join(ROOT_DIR, 'temp_node_extract');
   const archivePath = path.join(ROOT_DIR, target.filename);
-  const downloadUrl = `${BASE_URL}/${target.filename}`;
+  const downloadUrl = `${BASE_URLS[0].replace(/\/$/, '')}/${target.filename}`;
 
   echo(chalk.blue`\n📦 Setting up Node.js for ${id}...`);
 
   // Only remove the target binary, not the entire directory,
   // to avoid deleting uv.exe or other binaries placed by other download scripts.
   const outputNode = path.join(targetDir, 'node.exe');
+  if (await fs.pathExists(outputNode) && !process.env.FORCE_DOWNLOAD_BINARIES) {
+    echo(chalk.green`鉁?Bundled Node.js already exists: ${outputNode}`);
+    return;
+  }
   if (await fs.pathExists(outputNode)) {
     await fs.remove(outputNode);
   }
@@ -48,10 +75,8 @@ async function setupTarget(id) {
 
   try {
     echo`⬇️ Downloading: ${downloadUrl}`;
-    const response = await fetch(downloadUrl);
-    if (!response.ok) throw new Error(`Failed to download: ${response.statusText}`);
-    const buffer = await response.arrayBuffer();
-    await fs.writeFile(archivePath, Buffer.from(buffer));
+    const buffer = await downloadBufferWithRetry(downloadUrl);
+    await fs.writeFile(archivePath, buffer);
 
     echo`📂 Extracting...`;
     if (os.platform() === 'win32') {

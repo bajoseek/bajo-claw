@@ -1,9 +1,8 @@
-import { useState, useEffect, useRef, useCallback } from 'react';
+import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import {
   X,
   Loader2,
   QrCode,
-  ExternalLink,
   BookOpen,
   Eye,
   EyeOff,
@@ -14,6 +13,7 @@ import {
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { Textarea } from '@/components/ui/textarea';
 import { Label } from '@/components/ui/label';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Separator } from '@/components/ui/separator';
@@ -47,6 +47,7 @@ import dingtalkIcon from '@/assets/channels/dingtalk.svg';
 import feishuIcon from '@/assets/channels/feishu.svg';
 import wecomIcon from '@/assets/channels/wecom.svg';
 import qqIcon from '@/assets/channels/qq.svg';
+import bajoseekIcon from '@/assets/channels/bajoseek.png';
 
 interface ChannelConfigModalProps {
   initialSelectedType?: ChannelType | null;
@@ -93,6 +94,7 @@ export function ChannelConfigModal({
   const [validating, setValidating] = useState(false);
   const [loadingConfig, setLoadingConfig] = useState(false);
   const [isExistingConfig, setIsExistingConfig] = useState(false);
+  const [showDocs, setShowDocs] = useState(false);
   const firstInputRef = useRef<HTMLInputElement>(null);
   const [validationResult, setValidationResult] = useState<{
     valid: boolean;
@@ -113,6 +115,33 @@ export function ChannelConfigModal({
     selectedType && allowExistingConfig && configuredTypes.includes(selectedType)
   );
   const accountIdForConfigLoad = shouldLoadExistingConfig ? resolvedAccountId : undefined;
+  const docsText = useMemo(() => {
+    if (!meta) return '';
+    const fieldLines = meta.configFields.length > 0
+      ? meta.configFields.map((field) => {
+        const required = field.required ? t('dialog.requiredField') : t('dialog.optionalField');
+        const description = field.description ? ` - ${t(field.description)}` : '';
+        return `- ${t(field.label)} (${required})${description}`;
+      })
+      : [`- ${t('dialog.noFields')}`];
+
+    return [
+      `${CHANNEL_NAMES[meta.id]} ${t('dialog.docsTitle')}`,
+      '',
+      t('dialog.docsIntro'),
+      '',
+      `${t('dialog.channelDescription')}:`,
+      t(meta.description.replace('channels:', '')),
+      '',
+      `${t('dialog.connectionMethod')}: ${meta.connectionType === 'qr' ? t('dialog.qrCode') : t('dialog.token')}`,
+      '',
+      `${t('dialog.fields')}:`,
+      ...fieldLines,
+      '',
+      `${t('dialog.steps')}:`,
+      ...meta.instructions.map((instruction, index) => `${index + 1}. ${t(instruction)}`),
+    ].join('\n');
+  }, [meta, t]);
 
   useEffect(() => {
     setSelectedType(initialSelectedType);
@@ -462,17 +491,8 @@ export function ChannelConfigModal({
   };
 
   const openDocs = () => {
-    if (!meta?.docsUrl) return;
-    const url = t(meta.docsUrl);
-    try {
-      if (window.electron?.openExternal) {
-        window.electron.openExternal(url);
-      } else {
-        window.open(url, '_blank');
-      }
-    } catch {
-      window.open(url, '_blank');
-    }
+    if (!meta) return;
+    setShowDocs(true);
   };
 
   const isFormValid = () => {
@@ -492,7 +512,7 @@ export function ChannelConfigModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4"
+      className="fixed inset-0 z-50 bg-black/55 flex items-center justify-center p-4"
       onMouseDown={(event) => {
         if (event.target === event.currentTarget) {
           onClose();
@@ -500,13 +520,14 @@ export function ChannelConfigModal({
       }}
     >
       <Card
-        className="w-full max-w-3xl max-h-[90vh] flex flex-col rounded-3xl border-0 shadow-2xl bg-[#f3f1e9] dark:bg-card overflow-hidden"
+        className="w-full max-w-3xl max-h-[90vh] flex flex-col rounded-lg border border-black/10 dark:border-white/10 shadow-2xl bg-[#f3f1e9] dark:bg-card overflow-hidden"
         onMouseDown={(event) => event.stopPropagation()}
         onClick={(event) => event.stopPropagation()}
       >
-        <CardHeader className="flex flex-row items-start justify-between pb-2 shrink-0">
+        <CardHeader className="flex flex-row items-start justify-between border-b border-black/10 pb-4 shrink-0 dark:border-white/10">
           <div>
-            <CardTitle className="text-2xl font-serif font-normal tracking-tight">
+            <div className="bajo-page-kicker mb-1">BAJOSEEK CHANNEL</div>
+            <CardTitle className="text-2xl font-bold tracking-tight">
               {selectedType
                 ? isExistingConfig
                   ? t('dialog.updateTitle', { name: CHANNEL_NAMES[selectedType] })
@@ -523,7 +544,7 @@ export function ChannelConfigModal({
             variant="ghost"
             size="icon"
             onClick={onClose}
-            className="rounded-full h-8 w-8 -mr-2 -mt-2 text-muted-foreground hover:text-foreground hover:bg-black/5 dark:hover:bg-white/5"
+            className="rounded-md h-8 w-8 -mr-2 -mt-2 text-muted-foreground hover:text-foreground hover:bg-black/5 dark:hover:bg-white/5"
           >
             <X className="h-4 w-4" />
           </Button>
@@ -539,7 +560,7 @@ export function ChannelConfigModal({
                     key={type}
                     onClick={() => setSelectedType(type)}
                     className={cn(
-                      'group flex items-start gap-4 p-4 rounded-2xl transition-all text-left border relative overflow-hidden bg-[#eeece3] dark:bg-muted shadow-sm',
+                      'bajo-card-hover group flex items-start gap-4 p-4 transition-all text-left relative overflow-hidden shadow-sm',
                       isConfigured
                         ? 'border-green-500/40 bg-green-500/5 dark:bg-green-500/10'
                         : 'border-black/5 dark:border-white/10 hover:bg-black/5 dark:hover:bg-white/5'
@@ -578,7 +599,7 @@ export function ChannelConfigModal({
             </div>
           ) : qrCode ? (
             <div className="text-center space-y-6">
-              <div className="bg-[#eeece3] dark:bg-muted p-4 rounded-3xl inline-block shadow-sm border border-black/10 dark:border-white/10">
+              <div className="bg-[#eeece3] dark:bg-muted p-4 rounded-lg inline-block shadow-sm border border-black/10 dark:border-white/10">
                 {qrCode.startsWith('data:image') || qrCode.startsWith('http://') || qrCode.startsWith('https://') ? (
                   <img src={qrCode} alt="Scan QR Code" className="w-64 h-64 object-contain rounded-2xl" />
                 ) : (
@@ -604,20 +625,20 @@ export function ChannelConfigModal({
               </div>
             </div>
           ) : loadingConfig ? (
-            <div className="flex items-center justify-center py-10 rounded-2xl bg-[#eeece3] dark:bg-muted border border-black/10 dark:border-white/10">
+            <div className="flex items-center justify-center py-10 rounded-lg bg-[#eeece3] dark:bg-muted border border-black/10 dark:border-white/10">
               <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
               <span className="ml-2 text-[14px] text-muted-foreground">{t('dialog.loadingConfig')}</span>
             </div>
           ) : (
             <div className="space-y-6">
               {isExistingConfig && (
-                <div className="bg-blue-500/10 text-blue-600 dark:text-blue-400 p-4 rounded-2xl text-[13.5px] flex items-center gap-2 border border-blue-500/20">
+                <div className="bg-blue-500/10 text-blue-600 dark:text-blue-400 p-4 rounded-lg text-[13.5px] flex items-center gap-2 border border-blue-500/20">
                   <CheckCircle className="h-4 w-4 shrink-0" />
                   <span>{t('dialog.existingHint')}</span>
                 </div>
               )}
 
-              <div className="bg-[#eeece3] dark:bg-muted p-4 rounded-2xl space-y-4 shadow-sm border border-black/10 dark:border-white/10">
+              <div className="bg-[#eeece3] dark:bg-muted p-4 rounded-lg space-y-4 shadow-sm border border-black/10 dark:border-white/10">
                 <div className="flex items-center justify-between gap-3">
                   <div>
                     <p className={labelClasses}>{t('dialog.howToConnect')}</p>
@@ -632,7 +653,6 @@ export function ChannelConfigModal({
                   >
                     <BookOpen className="h-3 w-3 mr-1" />
                     {t('dialog.viewDocs')}
-                    <ExternalLink className="h-3 w-3 ml-1" />
                   </Button>
                 </div>
                 <ol className="list-decimal pl-5 text-[13px] text-muted-foreground leading-relaxed space-y-1.5">
@@ -791,6 +811,59 @@ export function ChannelConfigModal({
           )}
         </CardContent>
       </Card>
+      {showDocs && meta && (
+        <div
+          className="fixed inset-0 z-[60] bg-black/50 flex items-center justify-center p-4"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) {
+              setShowDocs(false);
+            }
+          }}
+        >
+          <Card
+            className="w-full max-w-2xl max-h-[82vh] flex flex-col rounded-lg border border-black/10 dark:border-white/10 shadow-2xl bg-[#f7f5ed] dark:bg-card overflow-hidden"
+            onMouseDown={(event) => event.stopPropagation()}
+          >
+            <CardHeader className="flex flex-row items-start justify-between pb-3">
+              <div>
+                <CardTitle className="text-2xl font-bold tracking-tight">
+                  {CHANNEL_NAMES[meta.id]} {t('dialog.docsTitle')}
+                </CardTitle>
+                <CardDescription className="text-[14px] mt-1 text-foreground/70">
+                  {t('dialog.docsSubtitle')}
+                </CardDescription>
+              </div>
+              <Button
+                variant="ghost"
+                size="icon"
+                onClick={() => setShowDocs(false)}
+                className="rounded-md h-8 w-8 -mr-2 -mt-2 text-muted-foreground hover:text-foreground hover:bg-black/5 dark:hover:bg-white/5"
+              >
+                <X className="h-4 w-4" />
+              </Button>
+            </CardHeader>
+            <CardContent className="space-y-4 overflow-y-auto p-6 pt-0">
+              <Textarea
+                readOnly
+                value={docsText}
+                className="min-h-[360px] resize-none rounded-2xl bg-white/80 dark:bg-background font-mono text-[13px] leading-6 text-foreground shadow-inner"
+              />
+              <div className="flex justify-end">
+                <Button
+                  variant="outline"
+                  className={outlineButtonClasses}
+                  onClick={() => {
+                    void navigator.clipboard.writeText(docsText);
+                    toast.success(t('toast.docsCopied'));
+                  }}
+                >
+                  {t('dialog.copyDocs')}
+                </Button>
+              </div>
+            </CardContent>
+          </Card>
+        </div>
+      )}
     </div>
   );
 }
@@ -805,6 +878,8 @@ interface ConfigFieldProps {
 
 function ChannelLogo({ type }: { type: ChannelType }) {
   switch (type) {
+    case 'bajoseek':
+      return <img src={bajoseekIcon} alt="BajaSeek" className="w-[22px] h-[22px] dark:invert" />;
     case 'telegram':
       return <img src={telegramIcon} alt="Telegram" className="w-[22px] h-[22px] dark:invert" />;
     case 'discord':

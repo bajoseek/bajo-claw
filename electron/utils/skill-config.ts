@@ -1,21 +1,20 @@
 /**
  * Skill Config Utilities
- * Direct read/write access to skill configuration in ~/.openclaw/openclaw.json
+ * Direct read/write access to skill configuration in Bajo Claw's isolated OpenClaw config
  * This bypasses the Gateway RPC for faster and more reliable config updates.
  *
  * All file I/O uses async fs/promises to avoid blocking the main thread.
  */
-import { readFile, writeFile, access, mkdir } from 'fs/promises';
+import { readFile, writeFile, access, mkdir, rm } from 'fs/promises';
 import { existsSync } from 'fs';
 import { constants } from 'fs';
 import { join } from 'path';
-import { homedir } from 'os';
-import { getOpenClawDir, getResourcesDir } from './paths';
+import { getOpenClawConfigDir, getResourcesDir } from './paths';
 import { logger } from './logger';
 import { cpAsyncSafe } from './plugin-install';
 import { withConfigLock } from './config-mutex';
 
-const OPENCLAW_CONFIG_PATH = join(homedir(), '.openclaw', 'openclaw.json');
+const OPENCLAW_CONFIG_PATH = join(getOpenClawConfigDir(), 'openclaw.json');
 
 interface SkillEntry {
     enabled?: boolean;
@@ -52,6 +51,13 @@ interface PreinstalledLockFile {
 
 interface PreinstalledMarker {
     source: 'clawx-preinstalled';
+    slug: string;
+    version: string;
+    installedAt: string;
+}
+
+interface LocalSkillMarker {
+    source: 'bajo-local';
     slug: string;
     version: string;
     installedAt: string;
@@ -187,45 +193,109 @@ export async function getAllSkillConfigs(): Promise<Record<string, SkillEntry>> 
     return config.skills?.entries || {};
 }
 
-/**
- * Built-in skills bundled with ClawX that should be pre-deployed to
- * ~/.openclaw/skills/ on first launch.  These come from the openclaw package's
- * extensions directory and are available in both dev and packaged builds.
- */
-const BUILTIN_SKILLS = [] as const;
+const LOCAL_SKILLS = [
+    { slug: 'stock-research', autoEnable: true, version: '2' },
+    { slug: 'financial-report-analysis', autoEnable: true, version: '2' },
+    { slug: 'portfolio-risk-review', autoEnable: true, version: '2' },
+    { slug: 'fund-etf-analysis', autoEnable: true, version: '2' },
+] as const;
+
+const LOCAL_SKILL_MARKER_NAME = '.bajo-local-skill.json';
+
+function resolveLocalSkillSourceDir(slug: string): string | null {
+    const candidates = [
+        join(getResourcesDir(), 'skills', 'local', slug),
+        join(process.cwd(), 'resources', 'skills', 'local', slug),
+        join(__dirname, '../../resources/skills/local', slug),
+    ];
+
+    return candidates.find((dir) => existsSync(join(dir, 'SKILL.md'))) || null;
+}
 
 /**
- * Ensure built-in skills are deployed to ~/.openclaw/skills/<slug>/.
- * Skips any skill that already has a SKILL.md present (idempotent).
+ * Ensure Bajo local skills are deployed to the isolated OpenClaw skills directory.
+ * These skills do not require per-skill API keys; they rely on the user's global model provider.
  * Runs at app startup; all errors are logged and swallowed so they never
  * block the normal startup flow.
  */
 export async function ensureBuiltinSkillsInstalled(): Promise<void> {
-    const skillsRoot = join(homedir(), '.openclaw', 'skills');
+    const skillsRoot = join(getOpenClawConfigDir(), 'skills');
+    await mkdir(skillsRoot, { recursive: true });
+    const toEnable: string[] = [];
 
-    for (const { slug, sourceExtension } of BUILTIN_SKILLS) {
+    for (const spec of LOCAL_SKILLS) {
+        const { slug } = spec;
         const targetDir = join(skillsRoot, slug);
         const targetManifest = join(targetDir, 'SKILL.md');
+        const markerPath = join(targetDir, LOCAL_SKILL_MARKER_NAME);
+        const sourceDir = resolveLocalSkillSourceDir(slug);
+        let marker: LocalSkillMarker | null = null;
 
-        if (existsSync(targetManifest)) {
-            continue; // already installed
+        if (!sourceDir) {
+            logger.warn(`Bajo local skill source not found, skipping: ${slug}`);
+            continue;
         }
 
-        const openclawDir = getOpenClawDir();
-        const sourceDir = join(openclawDir, 'extensions', sourceExtension, 'skills', slug);
-
-        if (!existsSync(join(sourceDir, 'SKILL.md'))) {
-            logger.warn(`Built-in skill source not found, skipping: ${sourceDir}`);
-            continue;
+        if (existsSync(targetManifest)) {
+            if (existsSync(markerPath)) {
+                marker = await tryReadLocalSkillMarker(markerPath);
+                if (marker?.version !== spec.version) {
+                    try {
+                        await rm(targetDir, { recursive: true, force: true });
+                    } catch (error) {
+                        logger.warn(`Failed to remove old Bajo local skill ${slug}:`, error);
+                        continue;
+                    }
+                } else {
+                    if (spec.autoEnable) {
+                        toEnable.push(slug);
+                    }
+                    continue;
+                }
+            } else {
+                logger.info(`Skipping user-managed local skill: ${slug}`);
+                continue;
+            }
         }
 
         try {
             await mkdir(targetDir, { recursive: true });
             await cpAsyncSafe(sourceDir, targetDir);
-            logger.info(`Installed built-in skill: ${slug} -> ${targetDir}`);
+            const markerPayload: LocalSkillMarker = {
+                source: 'bajo-local',
+                slug,
+                version: spec.version,
+                installedAt: new Date().toISOString(),
+            };
+            await writeFile(markerPath, `${JSON.stringify(markerPayload, null, 2)}\n`, 'utf-8');
+            if (spec.autoEnable) {
+                toEnable.push(slug);
+            }
+            logger.info(`Installed Bajo local skill: ${slug} -> ${targetDir}`);
         } catch (error) {
-            logger.warn(`Failed to install built-in skill ${slug}:`, error);
+            logger.warn(`Failed to install Bajo local skill ${slug}:`, error);
         }
+    }
+
+    if (toEnable.length > 0) {
+        try {
+            await setSkillsEnabled(Array.from(new Set(toEnable)), true);
+        } catch (error) {
+            logger.warn('Failed to auto-enable Bajo local skills:', error);
+        }
+    }
+}
+
+async function tryReadLocalSkillMarker(markerPath: string): Promise<LocalSkillMarker | null> {
+    try {
+        const raw = await readFile(markerPath, 'utf-8');
+        const parsed = JSON.parse(raw) as LocalSkillMarker;
+        if (parsed?.source !== 'bajo-local' || !parsed?.slug || !parsed?.version) {
+            return null;
+        }
+        return parsed;
+    } catch {
+        return null;
     }
 }
 
@@ -308,7 +378,7 @@ async function tryReadMarker(markerPath: string): Promise<PreinstalledMarker | n
 
 /**
  * Ensure third-party preinstalled skills (bundled in app resources) are
- * deployed to ~/.openclaw/skills/<slug>/ as full directories.
+ * deployed to Bajo Claw's isolated OpenClaw skills directory as full directories.
  *
  * Policy:
  * - If skill is missing locally, install it.
@@ -329,7 +399,7 @@ export async function ensurePreinstalledSkillsInstalled(): Promise<void> {
     }
     const lockVersions = await readPreinstalledLockVersions(sourceRoot);
 
-    const targetRoot = join(homedir(), '.openclaw', 'skills');
+    const targetRoot = join(getOpenClawConfigDir(), 'skills');
     await mkdir(targetRoot, { recursive: true });
     const toEnable: string[] = [];
 
@@ -353,6 +423,9 @@ export async function ensurePreinstalledSkillsInstalled(): Promise<void> {
             if (!marker) {
                 logger.info(`Skipping user-managed skill: ${spec.slug}`);
                 continue;
+            }
+            if (spec.autoEnable) {
+                toEnable.push(spec.slug);
             }
             if (marker.version === desiredVersion) {
                 continue;
@@ -382,7 +455,7 @@ export async function ensurePreinstalledSkillsInstalled(): Promise<void> {
 
     if (toEnable.length > 0) {
         try {
-            await setSkillsEnabled(toEnable, true);
+            await setSkillsEnabled(Array.from(new Set(toEnable)), true);
         } catch (error) {
             logger.warn('Failed to auto-enable preinstalled skills:', error);
         }

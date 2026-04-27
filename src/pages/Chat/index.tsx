@@ -9,6 +9,7 @@ import { AlertCircle, Loader2, Sparkles } from 'lucide-react';
 import { useChatStore, type RawMessage } from '@/stores/chat';
 import { useGatewayStore } from '@/stores/gateway';
 import { useAgentsStore } from '@/stores/agents';
+import { classifyHistoryStartupRetryError } from '@/stores/chat/history-startup-retry';
 import { hostApiFetch } from '@/lib/host-api';
 import { LoadingSpinner } from '@/components/common/LoadingSpinner';
 import { ChatMessage } from './ChatMessage';
@@ -30,6 +31,10 @@ type GraphStepCacheEntry = {
   replyIndex: number | null;
   triggerIndex: number;
 };
+
+function shouldHideChatError(error: string | null): boolean {
+  return !!error && classifyHistoryStartupRetryError(error) !== null;
+}
 
 type UserRunCard = {
   triggerIndex: number;
@@ -101,6 +106,7 @@ export function Chat() {
   const graphStepCache: Record<string, GraphStepCacheEntry> = graphStepCacheStore.get(currentSessionKey) ?? {};
   const minLoading = useMinLoading(loading && messages.length > 0);
   const { contentRef, scrollRef } = useStickToBottomInstant(currentSessionKey);
+  const visibleError = shouldHideChatError(error) ? null : error;
 
   // Load data when gateway is running.
   // When the store already holds messages for this session (i.e. the user
@@ -569,14 +575,18 @@ export function Chat() {
   }, [userRunCards, messages, currentSessionKey]);
 
   return (
-    <div className={cn("relative flex min-h-0 flex-col -m-6 transition-colors duration-500 dark:bg-background")} style={{ height: 'calc(100vh - 2.5rem)' }}>
+    <div className={cn("relative flex min-h-0 flex-col -m-6 transition-colors duration-500 dark:bg-background")} style={{ height: 'calc(100vh - 2.75rem)' }}>
       {/* Toolbar */}
-      <div className="flex shrink-0 items-center justify-end px-4 py-2">
+      <div className="flex shrink-0 items-center justify-between border-b border-black/10 px-6 py-3 dark:border-white/10">
+        <div>
+          <div className="text-[13px] font-semibold text-foreground">智能对话</div>
+          <div className="text-[12px] font-medium text-foreground/55">通过 BajaSeek 连接用户消息，调用内置 OpenClaw 能力</div>
+        </div>
         <ChatToolbar />
       </div>
 
       {/* Messages Area */}
-      <div className="min-h-0 flex-1 overflow-hidden px-4 py-4">
+      <div className="min-h-0 flex-1 overflow-hidden px-6 py-5">
         <div className="mx-auto flex h-full min-h-0 max-w-6xl flex-col gap-4 lg:flex-row lg:items-stretch">
           <div ref={scrollRef} className="min-h-0 min-w-0 flex-1 overflow-y-auto">
             <div
@@ -698,12 +708,12 @@ export function Chat() {
       </div>
 
       {/* Error bar */}
-      {error && (
+      {visibleError && (
         <div className="px-4 py-2 bg-destructive/10 border-t border-destructive/20">
           <div className="max-w-4xl mx-auto flex items-center justify-between">
             <p className="text-sm text-destructive flex items-center gap-2">
               <AlertCircle className="h-4 w-4" />
-              {error}
+              {visibleError}
             </p>
             <button
               onClick={clearError}
@@ -747,16 +757,22 @@ function WelcomeScreen() {
   ];
 
   return (
-    <div className="flex flex-col items-center justify-center text-center h-[60vh]">
-      <h1 className="text-4xl md:text-5xl font-serif text-foreground/80 mb-8 font-normal tracking-tight" style={{ fontFamily: 'Georgia, Cambria, "Times New Roman", Times, serif' }}>
+    <div className="mx-auto flex h-[60vh] max-w-3xl flex-col items-center justify-center text-center">
+      <div className="mb-6 inline-flex rounded-full border border-black/10 bg-white/40 px-3 py-1 text-[12px] font-semibold text-foreground/70 shadow-sm dark:border-white/10 dark:bg-white/10">
+        BajaSeek AI 工作台
+      </div>
+      <h1 className="mb-4 text-3xl font-bold text-foreground md:text-4xl">
         {t('welcome.subtitle')}
       </h1>
+      <p className="mb-7 max-w-xl text-[14px] font-medium leading-6 text-foreground/62">
+        配置模型和 BajaSeek 机器人后，可直接在桌面端处理用户消息、调用技能并管理自动化任务。
+      </p>
 
       <div className="flex flex-wrap items-center justify-center gap-2.5 max-w-lg w-full">
         {quickActions.map(({ key, label }) => (
           <button 
             key={key}
-            className="px-4 py-1.5 rounded-full border border-black/10 dark:border-white/10 text-[13px] font-medium text-foreground/70 hover:bg-black/5 dark:hover:bg-white/5 transition-colors bg-black/[0.02]"
+            className="rounded-md border border-black/10 bg-white/40 px-4 py-2 text-[13px] font-semibold text-foreground/70 transition-colors hover:bg-white/70 dark:border-white/10 dark:bg-white/10 dark:hover:bg-white/15"
           >
             {label}
           </button>

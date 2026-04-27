@@ -15,7 +15,7 @@ let settingsStoreInstance: any = null;
  * Generate a random token for gateway authentication
  */
 function generateToken(): string {
-  return `clawx-${randomBytes(16).toString('hex')}`;
+  return `bajo-claw-${randomBytes(16).toString('hex')}`;
 }
 
 /**
@@ -84,7 +84,7 @@ function createDefaultSettings(): AppSettings {
 
     // Gateway
     gatewayAutoStart: true,
-    gatewayPort: 18789,
+    gatewayPort: 18799,
     gatewayToken: generateToken(),
     proxyEnabled: false,
     proxyServer: '',
@@ -95,7 +95,7 @@ function createDefaultSettings(): AppSettings {
 
     // Update
     updateChannel: 'stable',
-    autoCheckUpdate: true,
+    autoCheckUpdate: false,
     autoDownloadUpdate: false,
     skippedVersions: [],
 
@@ -117,7 +117,7 @@ async function getSettingsStore() {
   if (!settingsStoreInstance) {
     const Store = (await import('electron-store')).default;
     settingsStoreInstance = new Store<AppSettings>({
-      name: 'settings',
+      name: 'bajo-claw-settings',
       defaults: createDefaultSettings(),
     });
   }

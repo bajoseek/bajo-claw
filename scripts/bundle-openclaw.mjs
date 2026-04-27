@@ -29,6 +29,29 @@ function normWin(p) {
   return '\\\\?\\' + p.replace(/\//g, '\\');
 }
 
+function cpSyncSafe(src, dest) {
+  if (process.platform !== 'win32') {
+    fs.cpSync(src, dest, { recursive: true, dereference: true });
+    return;
+  }
+  copyDirSyncRecursive(normWin(src), normWin(dest));
+}
+
+function copyDirSyncRecursive(src, dest) {
+  fs.mkdirSync(dest, { recursive: true });
+  const entries = fs.readdirSync(src, { withFileTypes: true });
+  for (const entry of entries) {
+    const srcChild = path.join(src, entry.name);
+    const destChild = path.join(dest, entry.name);
+    const info = fs.statSync(srcChild);
+    if (info.isDirectory()) {
+      copyDirSyncRecursive(srcChild, destChild);
+    } else {
+      fs.copyFileSync(srcChild, destChild);
+    }
+  }
+}
+
 echo`📦 Bundling openclaw for electron-builder...`;
 
 // 1. Resolve the real path of node_modules/openclaw (follows pnpm symlink)
@@ -49,7 +72,7 @@ fs.mkdirSync(OUTPUT, { recursive: true });
 
 // 3. Copy openclaw package itself to OUTPUT root
 echo`   Copying openclaw package...`;
-fs.cpSync(openclawReal, OUTPUT, { recursive: true, dereference: true });
+cpSyncSafe(openclawReal, OUTPUT);
 
 // 4. Recursively collect ALL transitive dependencies via pnpm virtual store BFS
 //
@@ -259,7 +282,7 @@ for (const [realPath, pkgName] of collected) {
 
   try {
     fs.mkdirSync(normWin(path.dirname(dest)), { recursive: true });
-    fs.cpSync(normWin(realPath), normWin(dest), { recursive: true, dereference: true });
+    cpSyncSafe(realPath, dest);
     copiedCount++;
   } catch (err) {
     echo`   ⚠️  Skipped ${pkgName}: ${err.message}`;
@@ -303,7 +326,7 @@ if (fs.existsSync(extensionsDir)) {
           const destScoped = path.join(outputNodeModules, pkgEntry.name, scopeEntry.name);
           try {
             fs.mkdirSync(normWin(path.dirname(destScoped)), { recursive: true });
-            fs.cpSync(normWin(srcScoped), normWin(destScoped), { recursive: true, dereference: true });
+            cpSyncSafe(srcScoped, destScoped);
             copiedNames.add(scopedName);
             mergedExtCount++;
           } catch { /* skip on copy error */ }
@@ -312,7 +335,7 @@ if (fs.existsSync(extensionsDir)) {
         if (copiedNames.has(pkgEntry.name)) continue;
         const destPkg = path.join(outputNodeModules, pkgEntry.name);
         try {
-          fs.cpSync(normWin(srcPkg), normWin(destPkg), { recursive: true, dereference: true });
+          cpSyncSafe(srcPkg, destPkg);
           copiedNames.add(pkgEntry.name);
           mergedExtCount++;
         } catch { /* skip on copy error */ }

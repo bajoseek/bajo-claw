@@ -7,6 +7,7 @@
  */
 
 export const PROVIDER_TYPES = [
+  'shuyan',
   'anthropic',
   'openai',
   'google',
@@ -25,6 +26,7 @@ export const PROVIDER_TYPES = [
 export type ProviderType = (typeof PROVIDER_TYPES)[number];
 
 export const BUILTIN_PROVIDER_TYPES = [
+  'shuyan',
   'anthropic',
   'openai',
   'google',
@@ -134,6 +136,20 @@ import { providerIcons } from '@/assets/providers';
 
 /** All supported provider types with UI metadata */
 export const PROVIDER_TYPE_INFO: ProviderTypeInfo[] = [
+  {
+    id: 'shuyan',
+    name: 'BajaSeek',
+    icon: 'B',
+    placeholder: 'sk-...',
+    model: 'bajoseek',
+    requiresApiKey: true,
+    defaultBaseUrl: 'https://platform.shuyanai.com/v1',
+    showBaseUrl: true,
+    showModelId: true,
+    modelIdPlaceholder: 'your-model-id',
+    apiKeyUrl: 'https://shuyanai.com?promoter_code=cw9rju23',
+    docsUrl: 'https://shuyanai.com?promoter_code=cw9rju23',
+  },
   {
     id: 'anthropic',
     name: 'Anthropic',

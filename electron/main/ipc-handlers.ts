@@ -35,7 +35,7 @@ import {
   validateChannelCredentials,
 } from '../utils/channel-config';
 import { toOpenClawChannelType, toUiChannelType } from '../utils/channel-alias';
-import { checkUvInstalled, installUv, setupManagedPython } from '../utils/uv-setup';
+import { checkUvInstalled, installUv } from '../utils/uv-setup';
 import {
   ensureDingTalkPluginInstalled,
   ensureFeishuPluginInstalled,
@@ -935,7 +935,7 @@ function registerCronHandlers(gatewayManager: GatewayManager): void {
   });
 
   // Create a new cron job
-  // UI-created tasks have no delivery target — results go to the ClawX chat page.
+  // UI-created tasks have no delivery target — results go to the Bajo Claw chat page.
   // Tasks created via external channels (Feishu, Discord, etc.) are handled
   // directly by the OpenClaw Gateway and do not pass through this IPC handler.
   ipcMain.handle('cron:create', async (_, input: {
@@ -953,7 +953,7 @@ function registerCronHandlers(gatewayManager: GatewayManager): void {
         enabled: input.enabled ?? true,
         wakeMode: 'next-heartbeat',
         sessionTarget: 'isolated',
-        // UI-created jobs deliver results via ClawX WebSocket chat events,
+        // UI-created jobs deliver results via Bajo Claw WebSocket chat events,
         // not external messaging channels.  Setting mode='none' prevents
         // the Gateway from attempting channel delivery (which would fail
         // with "Channel is required" when no channels are configured).
@@ -1102,18 +1102,17 @@ function registerUvHandlers(): void {
     return await checkUvInstalled();
   });
 
-  // Install uv and setup managed Python
+  // Verify bundled uv. Bajo Claw ships with OpenClaw already built, so first run
+  // must not download managed Python from GitHub/PyPI on end-user machines.
   ipcMain.handle('uv:install-all', async () => {
     try {
       const isInstalled = await checkUvInstalled();
       if (!isInstalled) {
         await installUv();
       }
-      // Always run python setup to ensure it exists in uv's cache
-      await setupManagedPython();
-      return { success: true };
+      return { success: true, skippedPython: true };
     } catch (error) {
-      console.error('Failed to setup uv/python:', error);
+      console.error('Failed to verify uv:', error);
       return { success: false, error: String(error) };
     }
   });
@@ -1222,7 +1221,7 @@ function registerGatewayHandlers(
   ipcMain.handle('gateway:httpProxy', async (_, request: GatewayHttpProxyRequest) => {
     try {
       const status = gatewayManager.getStatus();
-      const port = status.port || 18789;
+      const port = status.port || 18799;
       const path = request?.path && request.path.startsWith('/') ? request.path : '/';
       const method = (request?.method || 'GET').toUpperCase();
       const timeoutMs =
@@ -1377,7 +1376,7 @@ function registerGatewayHandlers(
     try {
       const status = gatewayManager.getStatus();
       const token = await getSetting('gatewayToken');
-      const port = status.port || 18789;
+      const port = status.port || 18799;
       const url = buildOpenClawControlUiUrl(port, token);
       return { success: true, url, port, token };
     } catch (error) {
@@ -2039,7 +2038,7 @@ function registerProviderHandlers(gatewayManager: GatewayManager): void {
         const resolvedBaseUrl = options?.baseUrl || provider?.baseUrl || registryBaseUrl;
         const resolvedProtocol = options?.apiProtocol || provider?.apiProtocol;
 
-        console.log(`[clawx-validate] validating provider type: ${providerType}`);
+        console.log(`[bajo-claw-validate] validating provider type: ${providerType}`);
         return await validateApiKeyWithProvider(providerType, apiKey, {
           baseUrl: resolvedBaseUrl,
           apiProtocol: resolvedProtocol,
@@ -2343,7 +2342,7 @@ function mimeToExt(mimeType: string): string {
   return '';
 }
 
-const OUTBOUND_DIR = join(homedir(), '.openclaw', 'media', 'outbound');
+const OUTBOUND_DIR = join(getOpenClawConfigDir(), 'media', 'outbound');
 
 /**
  * Generate a preview data URL for image files.
@@ -2375,7 +2374,7 @@ async function generateImagePreview(filePath: string, mimeType: string): Promise
 
 /**
  * File staging IPC handlers
- * Stage files to ~/.openclaw/media/outbound/ for gateway access
+ * Stage files to Bajo Claw's isolated OpenClaw media/outbound directory for gateway access
  */
 function registerFileHandlers(): void {
   // Stage files from real disk paths (used with dialog:open)

@@ -1,10 +1,12 @@
 export const PROVIDER_TYPES = [
+  'shuyan',
   'anthropic',
   'openai',
   'google',
   'openrouter',
   'ark',
   'moonshot',
+  'moonshot-global',
   'siliconflow',
   'deepseek',
   'minimax-portal',
@@ -15,12 +17,14 @@ export const PROVIDER_TYPES = [
 ] as const;
 
 export const BUILTIN_PROVIDER_TYPES = [
+  'shuyan',
   'anthropic',
   'openai',
   'google',
   'openrouter',
   'ark',
   'moonshot',
+  'moonshot-global',
   'siliconflow',
   'deepseek',
   'minimax-portal',

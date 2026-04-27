@@ -19,7 +19,7 @@
  *      @mariozechner/clipboard).
  */
 
-const { cpSync, existsSync, readdirSync, rmSync, statSync, mkdirSync, realpathSync } = require('fs');
+const { copyFileSync, cpSync, existsSync, readdirSync, rmSync, statSync, mkdirSync, realpathSync } = require('fs');
 const { join, dirname, basename, relative } = require('path');
 
 // On Windows, paths in pnpm's virtual store can exceed the default MAX_PATH
@@ -30,6 +30,29 @@ function normWin(p) {
   if (process.platform !== 'win32') return p;
   if (p.startsWith('\\\\?\\')) return p;
   return '\\\\?\\' + p.replace(/\//g, '\\');
+}
+
+function copyDirSyncRecursive(src, dest) {
+  mkdirSync(normWin(dest), { recursive: true });
+  for (const entry of readdirSync(normWin(src), { withFileTypes: true })) {
+    const srcPath = join(src, entry.name);
+    const destPath = join(dest, entry.name);
+    const stat = statSync(normWin(srcPath));
+    if (stat.isDirectory()) {
+      copyDirSyncRecursive(srcPath, destPath);
+    } else if (stat.isFile()) {
+      mkdirSync(normWin(dirname(destPath)), { recursive: true });
+      copyFileSync(normWin(srcPath), normWin(destPath));
+    }
+  }
+}
+
+function cpSyncSafe(src, dest, options = {}) {
+  if (process.platform === 'win32') {
+    copyDirSyncRecursive(src, dest);
+    return;
+  }
+  cpSync(src, dest, options);
 }
 
 // ── Arch helpers ─────────────────────────────────────────────────────────────
@@ -449,7 +472,31 @@ function listPkgs(nodeModulesDir) {
   return result;
 }
 
-function bundlePlugin(nodeModulesRoot, npmName, destDir) {
+function patchBajaSeekDefaultWsUrl(pluginDir, pluginId) {
+  if (pluginId !== 'bajoseek') return;
+  const { readFileSync, writeFileSync } = require('fs');
+  const targetFiles = [
+    join(pluginDir, 'src', 'config.ts'),
+    join(pluginDir, 'src', 'config.js'),
+    join(pluginDir, 'dist', 'config.js'),
+  ];
+
+  for (const file of targetFiles) {
+    if (!existsSync(file)) continue;
+    const original = readFileSync(normWin(file), 'utf8');
+    const patched = original.replaceAll('ws://14.103.246.65:19090', 'wss://ws.bajoseek.com');
+    if (patched !== original) {
+      writeFileSync(normWin(file), patched, 'utf8');
+      console.log(`[after-pack] 🩹 Patched BajaSeek default WebSocket URL in ${relative(pluginDir, file)}`);
+    }
+  }
+}
+
+function shouldBundlePluginPeerDependencies(pluginId) {
+  return pluginId === 'bajoseek';
+}
+
+function bundlePlugin(nodeModulesRoot, npmName, destDir, pluginId) {
   const pkgPath = join(nodeModulesRoot, ...npmName.split('/'));
   if (!existsSync(pkgPath)) {
     console.warn(`[after-pack] ⚠️  Plugin package not found: ${pkgPath}. Run pnpm install.`);
@@ -462,7 +509,7 @@ function bundlePlugin(nodeModulesRoot, npmName, destDir) {
   // Copy plugin package itself
   if (existsSync(normWin(destDir))) rmSync(normWin(destDir), { recursive: true, force: true });
   mkdirSync(normWin(destDir), { recursive: true });
-  cpSync(normWin(realPluginPath), normWin(destDir), { recursive: true, dereference: true });
+  cpSyncSafe(realPluginPath, destDir, { recursive: true, dereference: true });
 
   // Collect transitive deps via pnpm virtual store BFS
   const collected = new Map();
@@ -483,8 +530,10 @@ function bundlePlugin(nodeModulesRoot, npmName, destDir) {
     const pluginPkg = JSON.parse(
       require('fs').readFileSync(join(destDir, 'package.json'), 'utf8')
     );
-    for (const peer of Object.keys(pluginPkg.peerDependencies || {})) {
-      SKIP_PACKAGES.add(peer);
+    if (!shouldBundlePluginPeerDependencies(pluginId)) {
+      for (const peer of Object.keys(pluginPkg.peerDependencies || {})) {
+        SKIP_PACKAGES.add(peer);
+      }
     }
   } catch { /* ignore */ }
 
@@ -515,7 +564,7 @@ function bundlePlugin(nodeModulesRoot, npmName, destDir) {
     const d = join(destNM, pkgName);
     try {
       mkdirSync(normWin(dirname(d)), { recursive: true });
-      cpSync(normWin(rp), normWin(d), { recursive: true, dereference: true });
+      cpSyncSafe(rp, d, { recursive: true, dereference: true });
       count++;
     } catch (e) {
       console.warn(`[after-pack]   Skipped dep ${pkgName}: ${e.message}`);
@@ -548,6 +597,7 @@ exports.default = async function afterPack(context) {
   const dest = join(openclawRoot, 'node_modules');
   const nodeModulesRoot = join(__dirname, '..', 'node_modules');
   const pluginsDestRoot = join(resourcesDir, 'openclaw-plugins');
+  const clawHubDest = join(resourcesDir, 'clawhub', 'node_modules', 'clawhub');
 
   if (!existsSync(src)) {
     console.warn('[after-pack] ⚠️  build/openclaw/node_modules not found. Run bundle-openclaw first.');
@@ -560,7 +610,7 @@ exports.default = async function afterPack(context) {
     .length;
 
   console.log(`[after-pack] Copying ${depCount} openclaw dependencies to ${dest} ...`);
-  cpSync(src, dest, { recursive: true });
+  cpSyncSafe(src, dest, { recursive: true });
   console.log('[after-pack] ✅ openclaw node_modules copied.');
 
   // Patch broken modules whose CJS transpiled output sets module.exports = undefined,
@@ -577,13 +627,14 @@ exports.default = async function afterPack(context) {
     { npmName: '@wecom/wecom-openclaw-plugin', pluginId: 'wecom' },
     { npmName: '@larksuite/openclaw-lark', pluginId: 'feishu-openclaw-plugin' },
     { npmName: '@tencent-weixin/openclaw-weixin', pluginId: 'openclaw-weixin' },
+    { npmName: '@bajoseek/openclaw-bajoseek', pluginId: 'bajoseek' },
   ];
 
   mkdirSync(pluginsDestRoot, { recursive: true });
   for (const { npmName, pluginId } of BUNDLED_PLUGINS) {
     const pluginDestDir = join(pluginsDestRoot, pluginId);
     console.log(`[after-pack] Bundling plugin ${npmName} -> ${pluginDestDir}`);
-    const ok = bundlePlugin(nodeModulesRoot, npmName, pluginDestDir);
+    const ok = bundlePlugin(nodeModulesRoot, npmName, pluginDestDir, pluginId);
     if (ok) {
       const pluginNM = join(pluginDestDir, 'node_modules');
       cleanupUnnecessaryFiles(pluginDestDir);
@@ -593,10 +644,21 @@ exports.default = async function afterPack(context) {
       }
       // Fix hardcoded plugin ID mismatches in compiled JS
       patchPluginIds(pluginDestDir, pluginId);
+      patchBajaSeekDefaultWsUrl(pluginDestDir, pluginId);
     }
   }
 
-  // 1.2 Copy built-in extension node_modules that electron-builder skipped.
+  // 1.2 Bundle ClawHub CLI outside app.asar. Running the CLI from app.asar with
+  // Electron-as-Node can miss pnpm transitive dependencies on machines that do
+  // not have the source tree's node_modules. A flattened standalone copy keeps
+  // the packaged app self-contained.
+  console.log(`[after-pack] Bundling clawhub CLI -> ${clawHubDest}`);
+  const clawHubOk = bundlePlugin(nodeModulesRoot, 'clawhub', clawHubDest, 'clawhub');
+  if (clawHubOk) {
+    cleanupUnnecessaryFiles(join(resourcesDir, 'clawhub'));
+  }
+
+  // 1.3 Copy built-in extension node_modules that electron-builder skipped.
   //     OpenClaw 3.31+ ships built-in extensions (discord, qqbot, etc.) under
   //     dist/extensions/<ext>/node_modules/. These are skipped by extraResources
   //     because .gitignore contains "node_modules/".
@@ -618,7 +680,7 @@ exports.default = async function afterPack(context) {
       // Copy to extension's own node_modules (for direct requires from extension code)
       const destExtNM = join(packExtDir, extEntry.name, 'node_modules');
       if (!existsSync(destExtNM)) {
-        cpSync(srcNM, destExtNM, { recursive: true });
+        cpSyncSafe(srcNM, destExtNM, { recursive: true });
       }
       extNMCount++;
 
@@ -636,13 +698,13 @@ exports.default = async function afterPack(context) {
             const destScoped = join(destPkg, scopeEntry.name);
             if (!existsSync(destScoped)) {
               mkdirSync(dirname(destScoped), { recursive: true });
-              cpSync(srcScoped, destScoped, { recursive: true });
+              cpSyncSafe(srcScoped, destScoped, { recursive: true });
               mergedPkgCount++;
             }
           }
         } else {
           if (!existsSync(destPkg)) {
-            cpSync(srcPkg, destPkg, { recursive: true });
+            cpSyncSafe(srcPkg, destPkg, { recursive: true });
             mergedPkgCount++;
           }
         }

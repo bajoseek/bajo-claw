@@ -16,6 +16,7 @@ import {
   setChannelEnabled,
   validateChannelConfig,
   validateChannelCredentials,
+  isBajoSupportedChannelType,
 } from '../../utils/channel-config';
 import {
   assignChannelAccountToAgent,
@@ -26,6 +27,7 @@ import {
 } from '../../utils/agent-config';
 import {
   ensureDingTalkPluginInstalled,
+  ensureBajaSeekPluginInstalled,
   ensureFeishuPluginInstalled,
   ensureWeChatPluginInstalled,
   ensureWeComPluginInstalled,
@@ -90,6 +92,18 @@ interface WebLoginStartResult {
 
 function resolveStoredChannelType(channelType: string): string {
   return toOpenClawChannelType(channelType);
+}
+
+function rejectUnsupportedChannel(res: ServerResponse, channelType: string): boolean {
+  if (isBajoSupportedChannelType(channelType)) {
+    return false;
+  }
+
+  sendJson(res, 400, {
+    success: false,
+    error: `Channel "${channelType}" is not supported by Bajo Claw. Supported channels: BajaSeek, WeChat.`,
+  });
+  return true;
 }
 
 function buildQrLoginKey(channelType: string, accountId?: string): string {
@@ -255,6 +269,7 @@ function scheduleGatewayChannelRestart(ctx: HostApiContext, reason: string): voi
 // restart to ensure the channel adapter properly initializes with the new config.
 const FORCE_RESTART_CHANNELS = new Set([
   'dingtalk', 'wecom', 'whatsapp', 'feishu', 'qqbot', OPENCLAW_WECHAT_CHANNEL_TYPE,
+  'bajoseek',
   'discord', 'telegram', 'signal', 'imessage', 'matrix', 'line', 'msteams', 'googlechat', 'mattermost',
 ]);
 
@@ -577,6 +592,9 @@ export async function buildChannelAccountsView(
   const channels: ChannelAccountsView[] = [];
   for (const rawChannelType of channelTypes) {
     const uiChannelType = toUiChannelType(rawChannelType);
+    if (!isBajoSupportedChannelType(uiChannelType)) {
+      continue;
+    }
     const channelAccountsFromConfig = configuredAccounts[rawChannelType]?.accountIds ?? [];
     const configuredAccountIdSet = new Set(channelAccountsFromConfig);
     const hasLocalConfig = configuredChannels.includes(rawChannelType) || Boolean(configuredAccounts[rawChannelType]);
@@ -1272,12 +1290,12 @@ export async function handleChannelRoutes(
 
   if (url.pathname === '/api/channels/accounts' && req.method === 'GET') {
     try {
-      const mode = url.searchParams.get('mode') === 'config' ? 'config' : 'runtime';
-      const probe = mode !== 'config' && url.searchParams.get('probe') === '1';
+      const mode = 'config';
+      const probe = false;
       logger.info(`[channels.accounts] request mode=${mode} probe=${probe ? '1' : '0'}`);
       const { channels, gatewayHealth } = await buildChannelAccountsView(ctx, {
         probe,
-        skipRuntime: mode === 'config',
+        skipRuntime: true,
       });
       sendJson(res, 200, { success: true, channels, gatewayHealth });
     } catch (error) {
@@ -1295,6 +1313,7 @@ export async function handleChannelRoutes(
         sendJson(res, 400, { success: false, error: 'channelType is required' });
         return true;
       }
+      if (rejectUnsupportedChannel(res, channelType)) return true;
 
       const targets = await listChannelTargetOptions({ channelType, accountId, query });
       sendJson(res, 200, { success: true, channelType, accountId, targets });
@@ -1307,6 +1326,7 @@ export async function handleChannelRoutes(
   if (url.pathname === '/api/channels/default-account' && req.method === 'PUT') {
     try {
       const body = await parseJsonBody<{ channelType: string; accountId: string }>(req);
+      if (rejectUnsupportedChannel(res, body.channelType)) return true;
       const validAccountId = await validateAccountIdOrReply(res, body.channelType, body.accountId);
       if (!validAccountId) {
         return true;
@@ -1323,6 +1343,7 @@ export async function handleChannelRoutes(
   if (url.pathname === '/api/channels/binding' && req.method === 'PUT') {
     try {
       const body = await parseJsonBody<{ channelType: string; accountId: string; agentId: string }>(req);
+      if (rejectUnsupportedChannel(res, body.channelType)) return true;
       const validAccountId = await validateAccountIdOrReply(res, body.channelType, body.accountId, { required: true });
       if (!validAccountId) {
         return true;
@@ -1347,6 +1368,7 @@ export async function handleChannelRoutes(
   if (url.pathname === '/api/channels/binding' && req.method === 'DELETE') {
     try {
       const body = await parseJsonBody<{ channelType: string; accountId: string }>(req);
+      if (rejectUnsupportedChannel(res, body.channelType)) return true;
       const validAccountId = await validateAccountIdOrReply(res, body.channelType, body.accountId);
       if (!validAccountId) {
         return true;
@@ -1363,6 +1385,7 @@ export async function handleChannelRoutes(
   if (url.pathname === '/api/channels/config/validate' && req.method === 'POST') {
     try {
       const body = await parseJsonBody<{ channelType: string }>(req);
+      if (rejectUnsupportedChannel(res, body.channelType)) return true;
       sendJson(res, 200, { success: true, ...(await validateChannelConfig(body.channelType)) });
     } catch (error) {
       sendJson(res, 500, { success: false, valid: false, errors: [String(error)], warnings: [] });
@@ -1373,6 +1396,7 @@ export async function handleChannelRoutes(
   if (url.pathname === '/api/channels/credentials/validate' && req.method === 'POST') {
     try {
       const body = await parseJsonBody<{ channelType: string; config: Record<string, string> }>(req);
+      if (rejectUnsupportedChannel(res, body.channelType)) return true;
       sendJson(res, 200, { success: true, ...(await validateChannelCredentials(body.channelType, body.config)) });
     } catch (error) {
       sendJson(res, 500, { success: false, valid: false, errors: [String(error)], warnings: [] });
@@ -1452,6 +1476,7 @@ export async function handleChannelRoutes(
   if (url.pathname === '/api/channels/config' && req.method === 'POST') {
     try {
       const body = await parseJsonBody<{ channelType: string; config: Record<string, unknown>; accountId?: string }>(req);
+      if (rejectUnsupportedChannel(res, body.channelType)) return true;
       const validAccountId = await validateAccountIdOrReply(res, body.channelType, body.accountId);
       if (!validAccountId) {
         return true;
@@ -1468,6 +1493,13 @@ export async function handleChannelRoutes(
         const installResult = await ensureWeComPluginInstalled();
         if (!installResult.installed) {
           sendJson(res, 500, { success: false, error: installResult.warning || 'WeCom plugin install failed' });
+          return true;
+        }
+      }
+      if (storedChannelType === 'bajoseek') {
+        const installResult = await ensureBajaSeekPluginInstalled();
+        if (!installResult.installed) {
+          sendJson(res, 500, { success: false, error: installResult.warning || 'BajaSeek plugin install failed' });
           return true;
         }
       }
@@ -1505,6 +1537,7 @@ export async function handleChannelRoutes(
   if (url.pathname === '/api/channels/config/enabled' && req.method === 'PUT') {
     try {
       const body = await parseJsonBody<{ channelType: string; enabled: boolean }>(req);
+      if (rejectUnsupportedChannel(res, body.channelType)) return true;
       await setChannelEnabled(body.channelType, body.enabled);
       scheduleGatewayChannelRestart(ctx, `channel:setEnabled:${resolveStoredChannelType(body.channelType)}`);
       sendJson(res, 200, { success: true });
@@ -1517,6 +1550,7 @@ export async function handleChannelRoutes(
   if (url.pathname.startsWith('/api/channels/config/') && req.method === 'GET') {
     try {
       const channelType = decodeURIComponent(url.pathname.slice('/api/channels/config/'.length));
+      if (rejectUnsupportedChannel(res, channelType)) return true;
       const accountId = url.searchParams.get('accountId') || undefined;
       sendJson(res, 200, {
         success: true,

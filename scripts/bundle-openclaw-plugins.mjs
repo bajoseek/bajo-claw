@@ -8,6 +8,7 @@
  *   - @soimy/dingtalk -> build/openclaw-plugins/dingtalk
  *   - @wecom/wecom-openclaw-plugin -> build/openclaw-plugins/wecom
  *   - @tencent-weixin/openclaw-weixin -> build/openclaw-plugins/openclaw-weixin
+ *   - @bajoseek/openclaw-bajoseek -> build/openclaw-plugins/bajoseek
  *
  * The output plugin directory contains:
  *   - plugin source files (index.ts, openclaw.plugin.json, package.json, ...)
@@ -35,11 +36,35 @@ function normWin(p) {
   return '\\\\?\\' + p.replace(/\//g, '\\');
 }
 
+function cpSyncSafe(src, dest) {
+  if (process.platform !== 'win32') {
+    fs.cpSync(src, dest, { recursive: true, dereference: true });
+    return;
+  }
+  copyDirSyncRecursive(normWin(src), normWin(dest));
+}
+
+function copyDirSyncRecursive(src, dest) {
+  fs.mkdirSync(dest, { recursive: true });
+  const entries = fs.readdirSync(src, { withFileTypes: true });
+  for (const entry of entries) {
+    const srcChild = path.join(src, entry.name);
+    const destChild = path.join(dest, entry.name);
+    const info = fs.statSync(srcChild);
+    if (info.isDirectory()) {
+      copyDirSyncRecursive(srcChild, destChild);
+    } else {
+      fs.copyFileSync(srcChild, destChild);
+    }
+  }
+}
+
 const PLUGINS = [
   { npmName: '@soimy/dingtalk', pluginId: 'dingtalk' },
   { npmName: '@wecom/wecom-openclaw-plugin', pluginId: 'wecom' },
   { npmName: '@larksuite/openclaw-lark', pluginId: 'feishu-openclaw-plugin' },
   { npmName: '@tencent-weixin/openclaw-weixin', pluginId: 'openclaw-weixin' },
+  { npmName: '@bajoseek/openclaw-bajoseek', pluginId: 'bajoseek' },
 ];
 
 function getVirtualStoreNodeModules(realPkgPath) {
@@ -82,6 +107,10 @@ function listPackages(nodeModulesDir) {
   return result;
 }
 
+function shouldBundlePeerDependencies(pluginId) {
+  return pluginId === 'bajoseek';
+}
+
 function bundleOnePlugin({ npmName, pluginId }) {
   const pkgPath = path.join(NODE_MODULES, ...npmName.split('/'));
   if (!fs.existsSync(pkgPath)) {
@@ -99,7 +128,7 @@ function bundleOnePlugin({ npmName, pluginId }) {
   fs.mkdirSync(outputDir, { recursive: true });
 
   // 1) Copy plugin package itself
-  fs.cpSync(realPluginPath, outputDir, { recursive: true, dereference: true });
+  cpSyncSafe(realPluginPath, outputDir);
 
   // 2) Collect transitive deps from pnpm virtual store
   const collected = new Map();
@@ -115,8 +144,10 @@ function bundleOnePlugin({ npmName, pluginId }) {
   const SKIP_SCOPES = ['@types/'];
   try {
     const pluginPkg = JSON.parse(fs.readFileSync(path.join(outputDir, 'package.json'), 'utf8'));
-    for (const peer of Object.keys(pluginPkg.peerDependencies || {})) {
-      SKIP_PACKAGES.add(peer);
+    if (!shouldBundlePeerDependencies(pluginId)) {
+      for (const peer of Object.keys(pluginPkg.peerDependencies || {})) {
+        SKIP_PACKAGES.add(peer);
+      }
     }
   } catch { /* ignore */ }
 
@@ -160,7 +191,7 @@ function bundleOnePlugin({ npmName, pluginId }) {
     const dest = path.join(outputNodeModules, pkgName);
     try {
       fs.mkdirSync(normWin(path.dirname(dest)), { recursive: true });
-      fs.cpSync(normWin(realPath), normWin(dest), { recursive: true, dereference: true });
+      cpSyncSafe(realPath, dest);
       copiedCount++;
     } catch (err) {
       echo`   ⚠️  Skipped ${pkgName}: ${err.message}`;
@@ -176,6 +207,7 @@ function bundleOnePlugin({ npmName, pluginId }) {
   //    their JS output than what openclaw.plugin.json declares.  The Gateway
   //    validates that these match, so we fix it post-copy.
   patchPluginId(outputDir, pluginId);
+  patchBajaSeekDefaultWsUrl(outputDir, pluginId);
 
   echo`   ✅ ${pluginId}: copied ${copiedCount} deps (skipped dupes: ${skippedDupes})`;
 }
@@ -230,6 +262,26 @@ function patchPluginId(pluginDir, expectedId) {
 
     if (patched) {
       fs.writeFileSync(entryPath, content, 'utf8');
+    }
+  }
+}
+
+function patchBajaSeekDefaultWsUrl(pluginDir, pluginId) {
+  if (pluginId !== 'bajoseek') return;
+
+  const targetFiles = [
+    path.join(pluginDir, 'src', 'config.ts'),
+    path.join(pluginDir, 'src', 'config.js'),
+    path.join(pluginDir, 'dist', 'config.js'),
+  ];
+
+  for (const file of targetFiles) {
+    if (!fs.existsSync(file)) continue;
+    const original = fs.readFileSync(file, 'utf8');
+    const patched = original.replaceAll('ws://14.103.246.65:19090', 'wss://ws.bajoseek.com');
+    if (patched !== original) {
+      fs.writeFileSync(file, patched, 'utf8');
+      echo`   🩹 Patched BajaSeek default WebSocket URL in ${path.relative(pluginDir, file)}`;
     }
   }
 }

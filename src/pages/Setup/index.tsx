@@ -38,8 +38,7 @@ interface SetupStep {
 const STEP = {
   WELCOME: 0,
   RUNTIME: 1,
-  INSTALLING: 2,
-  COMPLETE: 3,
+  COMPLETE: 2,
 } as const;
 
 const getSteps = (t: TFunction): SetupStep[] => [
@@ -54,45 +53,28 @@ const getSteps = (t: TFunction): SetupStep[] => [
     description: t('steps.runtime.description'),
   },
   {
-    id: 'installing',
-    title: t('steps.installing.title'),
-    description: t('steps.installing.description'),
-  },
-  {
     id: 'complete',
     title: t('steps.complete.title'),
     description: t('steps.complete.description'),
   },
 ];
 
-// Default skills to auto-install (no additional API keys required)
+import bajoClawIcon from '@/assets/logo.png';
+
 interface DefaultSkill {
   id: string;
   name: string;
   description: string;
 }
 
-const getDefaultSkills = (t: TFunction): DefaultSkill[] => [
-  { id: 'opencode', name: t('defaultSkills.opencode.name'), description: t('defaultSkills.opencode.description') },
-  { id: 'python-env', name: t('defaultSkills.python-env.name'), description: t('defaultSkills.python-env.description') },
-  { id: 'code-assist', name: t('defaultSkills.code-assist.name'), description: t('defaultSkills.code-assist.description') },
-  { id: 'file-tools', name: t('defaultSkills.file-tools.name'), description: t('defaultSkills.file-tools.description') },
-  { id: 'terminal', name: t('defaultSkills.terminal.name'), description: t('defaultSkills.terminal.description') },
-];
-
-import clawxIcon from '@/assets/logo.svg';
-
 // NOTE: Channel types moved to Settings > Channels page
-// NOTE: Skill bundles moved to Settings > Skills page - auto-install essential skills during setup
+// NOTE: Bajo Claw bundles OpenClaw and the BajaSeek integration; first run must stay offline-safe.
 
 export function Setup() {
   const { t } = useTranslation(['setup', 'channels']);
   const navigate = useNavigate();
   const [currentStep, setCurrentStep] = useState<number>(STEP.WELCOME);
 
-  // Setup state
-  // Installation state for the Installing step
-  const [installedSkills, setInstalledSkills] = useState<string[]>([]);
   // Runtime check status
   const [runtimeChecksPassed, setRuntimeChecksPassed] = useState(false);
 
@@ -113,8 +95,6 @@ export function Setup() {
         return true;
       case STEP.RUNTIME:
         return runtimeChecksPassed;
-      case STEP.INSTALLING:
-        return false; // Cannot manually proceed, auto-proceeds when done
       case STEP.COMPLETE:
         return true;
       default:
@@ -141,16 +121,6 @@ export function Setup() {
     markSetupComplete();
     navigate('/');
   };
-
-  // Auto-proceed when installation is complete
-  const handleInstallationComplete = useCallback((skills: string[]) => {
-    setInstalledSkills(skills);
-    // Auto-proceed to next step after a short delay
-    setTimeout(() => {
-      setCurrentStep((i) => i + 1);
-    }, 1000);
-  }, []);
-
 
   return (
     <div data-testid="setup-page" className="flex h-screen flex-col overflow-hidden bg-background text-foreground">
@@ -208,50 +178,36 @@ export function Setup() {
             <div className="rounded-xl bg-card text-card-foreground border shadow-sm p-8 mb-8">
               {safeStepIndex === STEP.WELCOME && <WelcomeContent />}
               {safeStepIndex === STEP.RUNTIME && <RuntimeContent onStatusChange={setRuntimeChecksPassed} />}
-              {safeStepIndex === STEP.INSTALLING && (
-                <InstallingContent
-                  skills={getDefaultSkills(t)}
-                  onComplete={handleInstallationComplete}
-                  onSkip={() => setCurrentStep((i) => i + 1)}
-                />
-              )}
-              {safeStepIndex === STEP.COMPLETE && (
-                <CompleteContent
-                  installedSkills={installedSkills}
-                />
-              )}
+              {safeStepIndex === STEP.COMPLETE && <CompleteContent />}
             </div>
 
-            {/* Navigation - hidden during installation step */}
-            {safeStepIndex !== STEP.INSTALLING && (
-              <div className="flex justify-between">
-                <div>
-                  {!isFirstStep && (
-                    <Button variant="ghost" onClick={handleBack}>
-                      <ChevronLeft className="h-4 w-4 mr-2" />
-                      {t('nav.back')}
-                    </Button>
-                  )}
-                </div>
-                <div className="flex gap-2">
-                  {!isLastStep && safeStepIndex !== STEP.RUNTIME && (
-                    <Button data-testid="setup-skip-button" variant="ghost" onClick={handleSkip}>
-                      {t('nav.skipSetup')}
-                    </Button>
-                  )}
-                  <Button data-testid="setup-next-button" onClick={handleNext} disabled={!canProceed}>
-                    {isLastStep ? (
-                      t('nav.getStarted')
-                    ) : (
-                      <>
-                        {t('nav.next')}
-                        <ChevronRight className="h-4 w-4 ml-2" />
-                      </>
-                    )}
+            <div className="flex justify-between">
+              <div>
+                {!isFirstStep && (
+                  <Button variant="ghost" onClick={handleBack}>
+                    <ChevronLeft className="h-4 w-4 mr-2" />
+                    {t('nav.back')}
                   </Button>
-                </div>
+                )}
               </div>
-            )}
+              <div className="flex gap-2">
+                {!isLastStep && safeStepIndex !== STEP.RUNTIME && (
+                  <Button data-testid="setup-skip-button" variant="ghost" onClick={handleSkip}>
+                    {t('nav.skipSetup')}
+                  </Button>
+                )}
+                <Button data-testid="setup-next-button" onClick={handleNext} disabled={!canProceed}>
+                  {isLastStep ? (
+                    t('nav.getStarted')
+                  ) : (
+                    <>
+                      {t('nav.next')}
+                      <ChevronRight className="h-4 w-4 ml-2" />
+                    </>
+                  )}
+                </Button>
+              </div>
+            </div>
           </motion.div>
         </AnimatePresence>
       </div>
@@ -268,7 +224,7 @@ function WelcomeContent() {
   return (
     <div data-testid="setup-welcome-step" className="text-center space-y-4">
       <div className="mb-4 flex justify-center">
-        <img src={clawxIcon} alt="ClawX" className="h-16 w-16" />
+        <img src={bajoClawIcon} alt="Bajo Claw" className="h-16 w-16" />
       </div>
       <h2 className="text-xl font-semibold">{t('welcome.title')}</h2>
       <p className="text-muted-foreground">
@@ -658,7 +614,7 @@ interface InstallingContentProps {
   onSkip: () => void;
 }
 
-function InstallingContent({ skills, onComplete, onSkip }: InstallingContentProps) {
+export function InstallingContent({ skills, onComplete, onSkip }: InstallingContentProps) {
   const { t } = useTranslation('setup');
   const [skillStates, setSkillStates] = useState<SkillInstallState[]>(
     skills.map((s) => ({ ...s, status: 'pending' as InstallStatus }))
@@ -678,23 +634,12 @@ function InstallingContent({ skills, onComplete, onSkip }: InstallingContentProp
         setSkillStates(prev => prev.map(s => ({ ...s, status: 'installing' })));
         setOverallProgress(10);
 
-        // Step 2: Call the backend to install uv and setup Python
-        const result = await invokeIpc('uv:install-all') as {
-          success: boolean;
-          error?: string
-        };
+        await new Promise((resolve) => setTimeout(resolve, 300));
+        setSkillStates(prev => prev.map(s => ({ ...s, status: 'completed' })));
+        setOverallProgress(100);
 
-        if (result.success) {
-          setSkillStates(prev => prev.map(s => ({ ...s, status: 'completed' })));
-          setOverallProgress(100);
-
-          await new Promise((resolve) => setTimeout(resolve, 800));
-          onComplete(skills.map(s => s.id));
-        } else {
-          setSkillStates(prev => prev.map(s => ({ ...s, status: 'failed' })));
-          setErrorMessage(result.error || 'Unknown error during installation');
-          toast.error('Environment setup failed');
-        }
+        await new Promise((resolve) => setTimeout(resolve, 300));
+        onComplete(skills.map(s => s.id));
       } catch (err) {
         setSkillStates(prev => prev.map(s => ({ ...s, status: 'failed' })));
         setErrorMessage(String(err));
@@ -824,18 +769,9 @@ function InstallingContent({ skills, onComplete, onSkip }: InstallingContentProp
     </div>
   );
 }
-interface CompleteContentProps {
-  installedSkills: string[];
-}
-
-function CompleteContent({ installedSkills }: CompleteContentProps) {
+function CompleteContent() {
   const { t } = useTranslation(['setup', 'settings']);
   const gatewayStatus = useGatewayStore((state) => state.status);
-
-  const installedSkillNames = getDefaultSkills(t)
-    .filter((s: DefaultSkill) => installedSkills.includes(s.id))
-    .map((s: DefaultSkill) => s.name)
-    .join(', ');
 
   return (
     <div className="text-center space-y-6">
@@ -849,7 +785,7 @@ function CompleteContent({ installedSkills }: CompleteContentProps) {
         <div className="flex items-center justify-between p-3 rounded-lg bg-muted/50">
           <span>{t('complete.components')}</span>
           <span className="text-green-400">
-            {installedSkillNames || `${installedSkills.length} ${t('installing.status.installed')}`}
+            {t('complete.componentsReady')}
           </span>
         </div>
         <div className="flex items-center justify-between p-3 rounded-lg bg-muted/50">

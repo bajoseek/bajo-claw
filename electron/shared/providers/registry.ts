@@ -7,6 +7,29 @@ import type {
 
 export const PROVIDER_DEFINITIONS: ProviderDefinition[] = [
   {
+    id: 'shuyan',
+    name: 'BajaSeek',
+    icon: 'B',
+    placeholder: 'sk-...',
+    model: 'bajoseek',
+    requiresApiKey: true,
+    defaultBaseUrl: 'https://platform.shuyanai.com/v1',
+    showBaseUrl: true,
+    showModelId: true,
+    modelIdPlaceholder: 'your-model-id',
+    apiKeyUrl: 'https://shuyanai.com?promoter_code=cw9rju23',
+    category: 'compatible',
+    envVar: 'SHUYANAI_API_KEY',
+    supportedAuthModes: ['api_key'],
+    defaultAuthMode: 'api_key',
+    supportsMultipleAccounts: true,
+    providerConfig: {
+      baseUrl: 'https://platform.shuyanai.com/v1',
+      api: 'openai-completions',
+      apiKeyEnv: 'SHUYANAI_API_KEY',
+    },
+  },
+  {
     id: 'anthropic',
     name: 'Anthropic',
     icon: '🤖',
@@ -84,7 +107,7 @@ export const PROVIDER_DEFINITIONS: ProviderDefinition[] = [
       apiKeyEnv: 'OPENROUTER_API_KEY',
       headers: {
         'HTTP-Referer': 'https://claw-x.com',
-        'X-Title': 'ClawX',
+        'X-Title': 'Bajo Claw',
       },
     },
   },

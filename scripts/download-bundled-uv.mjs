@@ -4,7 +4,7 @@ import 'zx/globals';
 
 const ROOT_DIR = path.resolve(__dirname, '..');
 const UV_VERSION = '0.10.0';
-const BASE_URL = `https://github.com/astral-sh/uv/releases/download/${UV_VERSION}`;
+const BASE_URL = process.env.UV_DOWNLOAD_BASE_URL || `https://github.com/astral-sh/uv/releases/download/${UV_VERSION}`;
 const OUTPUT_BASE = path.join(ROOT_DIR, 'resources', 'bin');
 
 // Mapping Node platforms/archs to uv release naming
@@ -38,9 +38,27 @@ const TARGETS = {
 // Platform groups for building multi-arch packages
 const PLATFORM_GROUPS = {
   'mac': ['darwin-x64', 'darwin-arm64'],
-  'win': ['win32-x64', 'win32-arm64'],
+  'win': ['win32-x64'],
   'linux': ['linux-x64', 'linux-arm64']
 };
+
+async function downloadBufferWithRetry(url, attempts = 4) {
+  let lastError;
+  for (let attempt = 1; attempt <= attempts; attempt++) {
+    try {
+      const response = await fetch(url, { signal: AbortSignal.timeout(300_000) });
+      if (!response.ok) throw new Error(`Failed to download: ${response.statusText}`);
+      return Buffer.from(await response.arrayBuffer());
+    } catch (error) {
+      lastError = error;
+      if (attempt < attempts) {
+        echo(chalk.yellow`   Download attempt ${attempt} failed, retrying...`);
+        await new Promise((resolve) => setTimeout(resolve, 1500 * attempt));
+      }
+    }
+  }
+  throw lastError;
+}
 
 async function setupTarget(id) {
   const target = TARGETS[id];
@@ -56,8 +74,15 @@ async function setupTarget(id) {
 
   echo(chalk.blue`\n📦 Setting up uv for ${id}...`);
 
-  // Cleanup & Prep
-  await fs.remove(targetDir);
+  const destBin = path.join(targetDir, target.binName);
+  if (await fs.pathExists(destBin) && !process.env.FORCE_DOWNLOAD_BINARIES) {
+    echo(chalk.green`鉁?Bundled uv already exists: ${destBin}`);
+    return;
+  }
+
+  // Cleanup & Prep. Do not remove the whole target directory because Node.js
+  // may already be bundled there for packaged end users.
+  await fs.remove(destBin);
   await fs.remove(tempDir);
   await fs.ensureDir(targetDir);
   await fs.ensureDir(tempDir);
@@ -65,10 +90,8 @@ async function setupTarget(id) {
   try {
     // Download
     echo`⬇️ Downloading: ${downloadUrl}`;
-    const response = await fetch(downloadUrl);
-    if (!response.ok) throw new Error(`Failed to download: ${response.statusText}`);
-    const buffer = await response.arrayBuffer();
-    await fs.writeFile(archivePath, Buffer.from(buffer));
+    const buffer = await downloadBufferWithRetry(downloadUrl);
+    await fs.writeFile(archivePath, buffer);
 
     // Extract
     echo`📂 Extracting...`;
@@ -88,7 +111,6 @@ async function setupTarget(id) {
     // uv archives usually contain a folder named after the target
     const folderName = target.filename.replace('.tar.gz', '').replace('.zip', '');
     const sourceBin = path.join(tempDir, folderName, target.binName);
-    const destBin = path.join(targetDir, target.binName);
 
     if (await fs.pathExists(sourceBin)) {
       await fs.move(sourceBin, destBin, { overwrite: true });
