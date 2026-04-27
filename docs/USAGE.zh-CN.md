@@ -6,7 +6,7 @@
 
 1. 打开下载页：
 
-   https://github.com/cyf1124906008-ai/bajo-claw/releases
+   https://github.com/bajoseek/bajo-claw/releases
 
 2. 下载最新版安装包：
 

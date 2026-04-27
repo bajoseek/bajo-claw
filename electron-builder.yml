@@ -55,7 +55,7 @@ npmRebuild: false
 # the Bajo release repository so users never see unrelated versions or downgrades.
 publish:
   - provider: github
-    owner: cyf1124906008-ai
+    owner: bajoseek
     repo: bajo-claw
 
 # macOS Configuration

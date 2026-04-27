@@ -12,7 +12,7 @@ BajoClaw 是为 BajoSeek 场景定制的 OpenClaw 桌面端应用。用户下载
 
 发布页地址：
 
-https://github.com/cyf1124906008-ai/bajo-claw/releases
+https://github.com/bajoseek/bajo-claw/releases
 
 ## 内置内容
 
