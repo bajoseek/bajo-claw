@@ -246,6 +246,54 @@ const SKILL_TEXT_ZH: Record<string, SkillText> = {
     name: '联网搜索',
     description: '使用 Tavily 进行联网搜索和资料检索。',
   },
+  'stock-research': {
+    name: 'A股研究助手',
+    description: '面向中国大陆 A 股的公司、行业、估值、公告和风险研究框架。',
+  },
+  'a-share-market-scan': {
+    name: 'A股盘面扫描',
+    description: '复盘 A 股指数、行业、题材、资金风格和后续观察线索。',
+  },
+  'a-share-watchlist': {
+    name: 'A股自选股跟踪',
+    description: '整理自选股清单、公告节点、跟踪指标和复盘记录。',
+  },
+  'a-share-policy-tracker': {
+    name: 'A股政策与行业跟踪',
+    description: '分析政策、产业链和行业景气变化对 A 股板块与公司的影响。',
+  },
+  'a-share-valuation': {
+    name: 'A股估值对比',
+    description: '对比公司、行业和指数估值区间、盈利质量、成长性和风险溢价。',
+  },
+  'financial-report-analysis': {
+    name: 'A股财报分析',
+    description: '解析年报、季报、业绩预告、公告和问询函中的经营质量与风险信号。',
+  },
+  'portfolio-risk-review': {
+    name: 'A股持仓风控',
+    description: '检查持仓集中度、行业暴露、政策风险、流动性和再平衡思路。',
+  },
+  'fund-etf-analysis': {
+    name: 'A股基金 ETF 分析',
+    description: '分析公募基金、场内 ETF 和指数基金的费用、持仓、流动性和适配场景。',
+  },
+  'cn-macro-market': {
+    name: '中国宏观与市场观察',
+    description: '整理宏观、流动性、汇率、利率、地产、消费和出口变化对 A 股的影响。',
+  },
+  'cn-convertible-bond': {
+    name: 'A股可转债分析',
+    description: '分析可转债正股、转股价值、溢价率、条款、信用风险和触发事件。',
+  },
+  'browser-control': {
+    name: '浏览器操控助手',
+    description: '使用 OpenClaw 浏览器能力打开网页、填写表单、读取页面并整理结果。',
+  },
+  'web-research': {
+    name: '联网检索助手',
+    description: '针对新闻、政策、公告、产品和资料进行联网检索、交叉验证和来源归纳。',
+  },
 };
 
 function normalizeKey(value: string | undefined): string {

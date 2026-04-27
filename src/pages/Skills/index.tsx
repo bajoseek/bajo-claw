@@ -78,10 +78,33 @@ const BAJO_NO_KEY_SKILL_SLUGS = new Set([
   'docx',
   'pptx',
   'stock-research',
+  'a-share-market-scan',
+  'a-share-watchlist',
+  'a-share-policy-tracker',
+  'a-share-valuation',
+  'cn-macro-market',
+  'cn-convertible-bond',
   'financial-report-analysis',
   'portfolio-risk-review',
   'fund-etf-analysis',
+  'browser-control',
+  'web-research',
 ]);
+
+const BAJO_FEATURED_SKILL_ORDER = [
+  'stock-research',
+  'a-share-market-scan',
+  'a-share-watchlist',
+  'a-share-policy-tracker',
+  'a-share-valuation',
+  'financial-report-analysis',
+  'portfolio-risk-review',
+  'fund-etf-analysis',
+  'cn-macro-market',
+  'cn-convertible-bond',
+  'browser-control',
+  'web-research',
+] as const;
 
 function isBajoManagedSkill(skill: Skill): boolean {
   const source = (skill.source || '').trim().toLowerCase();
@@ -92,6 +115,12 @@ function isBajoManagedSkill(skill: Skill): boolean {
     || source === 'clawx-preinstalled'
     || source === 'bajo-local'
     || BAJO_NO_KEY_SKILL_SLUGS.has(slug);
+}
+
+function getFeaturedSkillRank(skill: Skill): number {
+  const slug = (skill.slug || skill.id || '').trim().toLowerCase();
+  const index = BAJO_FEATURED_SKILL_ORDER.indexOf(slug as typeof BAJO_FEATURED_SKILL_ORDER[number]);
+  return index === -1 ? Number.MAX_SAFE_INTEGER : index;
 }
 
 function hasSavedSkillConfig(skill: Skill): boolean {
@@ -497,6 +526,8 @@ export function Skills() {
 
     return matchesSearch && matchesSource;
   }).sort((a, b) => {
+    const featuredRank = getFeaturedSkillRank(a) - getFeaturedSkillRank(b);
+    if (featuredRank !== 0) return featuredRank;
     if (a.enabled && !b.enabled) return -1;
     if (!a.enabled && b.enabled) return 1;
     if (a.isCore && !b.isCore) return -1;

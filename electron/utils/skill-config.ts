@@ -195,9 +195,17 @@ export async function getAllSkillConfigs(): Promise<Record<string, SkillEntry>> 
 
 const LOCAL_SKILLS = [
     { slug: 'stock-research', autoEnable: true, version: '2' },
+    { slug: 'a-share-market-scan', autoEnable: true, version: '1' },
+    { slug: 'a-share-watchlist', autoEnable: true, version: '1' },
+    { slug: 'a-share-policy-tracker', autoEnable: true, version: '1' },
+    { slug: 'a-share-valuation', autoEnable: true, version: '1' },
+    { slug: 'cn-macro-market', autoEnable: true, version: '1' },
+    { slug: 'cn-convertible-bond', autoEnable: true, version: '1' },
     { slug: 'financial-report-analysis', autoEnable: true, version: '2' },
     { slug: 'portfolio-risk-review', autoEnable: true, version: '2' },
     { slug: 'fund-etf-analysis', autoEnable: true, version: '2' },
+    { slug: 'browser-control', autoEnable: true, version: '1' },
+    { slug: 'web-research', autoEnable: true, version: '1' },
 ] as const;
 
 const LOCAL_SKILL_MARKER_NAME = '.bajo-local-skill.json';

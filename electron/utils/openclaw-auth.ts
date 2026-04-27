@@ -1030,6 +1030,69 @@ function isPlainRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
+function ensureBajoWebSearchConfig(config: Record<string, unknown>): boolean {
+  let changed = false;
+  const tools = isPlainRecord(config.tools) ? config.tools : {};
+  const web = isPlainRecord(tools.web) ? tools.web : {};
+  const search = isPlainRecord(web.search) ? web.search : {};
+
+  if (search.enabled !== true) {
+    search.enabled = true;
+    changed = true;
+  }
+  if (search.provider !== 'duckduckgo') {
+    search.provider = 'duckduckgo';
+    changed = true;
+  }
+  if (search.maxResults === undefined) {
+    search.maxResults = 6;
+    changed = true;
+  }
+  if (search.timeoutSeconds === undefined) {
+    search.timeoutSeconds = 20;
+    changed = true;
+  }
+
+  web.search = search;
+  tools.web = web;
+  config.tools = tools;
+
+  const plugins = isPlainRecord(config.plugins)
+    ? config.plugins
+    : (Array.isArray(config.plugins) ? { load: [...config.plugins] } : {});
+  const entries = isPlainRecord(plugins.entries) ? plugins.entries : {};
+  const duckduckgo = isPlainRecord(entries.duckduckgo) ? entries.duckduckgo : {};
+  if (duckduckgo.enabled !== true) {
+    duckduckgo.enabled = true;
+    changed = true;
+  }
+  const duckduckgoConfig = isPlainRecord(duckduckgo.config) ? duckduckgo.config : {};
+  const duckduckgoWebSearch = isPlainRecord(duckduckgoConfig.webSearch) ? duckduckgoConfig.webSearch : {};
+  if (duckduckgoWebSearch.region === undefined) {
+    duckduckgoWebSearch.region = 'cn-zh';
+    changed = true;
+  }
+  if (duckduckgoWebSearch.safeSearch === undefined) {
+    duckduckgoWebSearch.safeSearch = 'moderate';
+    changed = true;
+  }
+  duckduckgoConfig.webSearch = duckduckgoWebSearch;
+  duckduckgo.config = duckduckgoConfig;
+  entries.duckduckgo = duckduckgo;
+  plugins.entries = entries;
+
+  if (Array.isArray(plugins.allow)) {
+    const allow = (plugins.allow as unknown[]).filter((value): value is string => typeof value === 'string');
+    if (allow.length > 0 && !allow.includes('duckduckgo')) {
+      plugins.allow = [...allow, 'duckduckgo'];
+      changed = true;
+    }
+  }
+
+  config.plugins = plugins;
+  return changed;
+}
+
 function removeLegacyMoonshotKimiSearchConfig(config: Record<string, unknown>): boolean {
   const tools = isPlainRecord(config.tools) ? config.tools : null;
   const web = tools && isPlainRecord(tools.web) ? tools.web : null;
@@ -1359,8 +1422,18 @@ export async function syncBrowserConfigToOpenClaw(): Promise<void> {
 
     let changed = false;
 
-    if (browser.enabled === undefined) {
+    if (browser.enabled !== true) {
       browser.enabled = true;
+      changed = true;
+    }
+
+    if (browser.evaluateEnabled !== true) {
+      browser.evaluateEnabled = true;
+      changed = true;
+    }
+
+    if (browser.headless === undefined) {
+      browser.headless = false;
       changed = true;
     }
 
@@ -1381,11 +1454,15 @@ export async function syncBrowserConfigToOpenClaw(): Promise<void> {
       changed = true;
     }
 
+    if (ensureBajoWebSearchConfig(config)) {
+      changed = true;
+    }
+
     if (!changed) return;
 
     config.browser = browser;
     await writeOpenClawJson(config);
-    console.log('Synced browser config to openclaw.json');
+    console.log('Synced browser and web search config to openclaw.json');
   });
 }
 
@@ -1477,8 +1554,18 @@ export async function batchSyncConfigFields(token: string): Promise<void> {
         ? { ...(config.browser as Record<string, unknown>) }
         : {}
     ) as Record<string, unknown>;
-    if (browser.enabled === undefined) {
+    if (browser.enabled !== true) {
       browser.enabled = true;
+      config.browser = browser;
+      modified = true;
+    }
+    if (browser.evaluateEnabled !== true) {
+      browser.evaluateEnabled = true;
+      config.browser = browser;
+      modified = true;
+    }
+    if (browser.headless === undefined) {
+      browser.headless = false;
       config.browser = browser;
       modified = true;
     }
@@ -1517,9 +1604,13 @@ export async function batchSyncConfigFields(token: string): Promise<void> {
       modified = true;
     }
 
+    if (ensureBajoWebSearchConfig(config)) {
+      modified = true;
+    }
+
     if (modified) {
       await writeOpenClawJson(config);
-      console.log('Synced gateway token, browser config, and session idle to openclaw.json');
+      console.log('Synced gateway token, browser, web search config, and session idle to openclaw.json');
     }
   });
 }
