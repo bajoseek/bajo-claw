@@ -587,6 +587,9 @@ export function Skills() {
     builtIn: safeSkills.filter(s => s.isBundled).length,
     marketplace: safeSkills.filter(s => !s.isBundled).length,
   };
+  const featuredSkills = filteredSkills.filter((skill) => getFeaturedSkillRank(skill) < 100);
+  const featuredSkillIds = new Set(featuredSkills.map((skill) => skill.id));
+  const regularSkills = filteredSkills.filter((skill) => !featuredSkillIds.has(skill.id));
 
   const bulkToggleVisible = useCallback(async (enable: boolean) => {
     const candidates = filteredSkills.filter((skill) => !skill.isCore && skill.enabled !== enable);
@@ -774,6 +777,51 @@ export function Skills() {
           </div>
         )}
 
+        {featuredSkills.length > 0 && (
+          <div className="mb-4 shrink-0 rounded-md border border-white/50 bg-white/35 p-4 shadow-sm backdrop-blur-sm dark:border-white/10 dark:bg-white/5">
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <div className="text-[12px] font-bold uppercase tracking-normal text-blue-600">Bajo Featured Skills</div>
+                <h2 className="text-[18px] font-bold text-foreground">投资与联网能力</h2>
+              </div>
+              <span className="rounded-full border border-black/10 bg-white/45 px-3 py-1 text-[12px] font-semibold text-foreground/70 dark:border-white/10 dark:bg-white/10">
+                已优先展示 {featuredSkills.length}
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 gap-2 md:grid-cols-2 xl:grid-cols-3">
+              {featuredSkills.map((skill) => {
+                const displaySkill = getLocalizedSkill(skill);
+                return (
+                  <button
+                    key={skill.id}
+                    type="button"
+                    onClick={() => setSelectedSkill(skill)}
+                    className="group flex min-h-[76px] items-center gap-3 rounded-md border border-black/10 bg-white/45 px-3 py-3 text-left transition-colors hover:border-blue-500/30 hover:bg-white/65 dark:border-white/10 dark:bg-white/5 dark:hover:bg-white/10"
+                  >
+                    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md border border-black/5 bg-black/5 text-xl dark:border-white/10 dark:bg-white/10">
+                      {skill.icon || '📈'}
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-2">
+                        <span className="truncate text-[14px] font-bold text-foreground">{displaySkill.name}</span>
+                        {skill.enabled ? (
+                          <span className="shrink-0 rounded-full bg-blue-600/10 px-2 py-0.5 text-[10px] font-bold text-blue-700">已启用</span>
+                        ) : (
+                          <span className="shrink-0 rounded-full bg-black/5 px-2 py-0.5 text-[10px] font-bold text-foreground/55">未启用</span>
+                        )}
+                      </div>
+                      <p className="mt-1 line-clamp-1 text-[12.5px] font-medium text-foreground/60">
+                        {displaySkill.description}
+                      </p>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
         {/* Sub Navigation and Actions */}
         <div className="bajo-toolbar flex flex-col md:flex-row md:items-center justify-between px-4 py-3 mb-4 shrink-0 gap-4">
           <div className="flex items-center flex-wrap gap-4 text-[14px]">
@@ -893,8 +941,12 @@ export function Skills() {
                 <Puzzle className="h-10 w-10 mb-4 opacity-50" />
                 <p>{searchQuery ? t('noSkillsSearch') : t('noSkillsAvailable')}</p>
               </div>
+            ) : regularSkills.length === 0 ? (
+              <div className="flex flex-col items-center justify-center py-10 text-[13px] font-medium text-muted-foreground">
+                其他能力已隐藏在上方推荐区。
+              </div>
             ) : (
-              filteredSkills.map((skill) => {
+              regularSkills.map((skill) => {
                 const displaySkill = getLocalizedSkill(skill);
                 const isSelected = selectedSkill?.id === skill.id;
                 return (
