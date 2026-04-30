@@ -106,10 +106,20 @@ const BAJO_FEATURED_SKILL_ALIASES: Array<[number, string[]]> = [
   [11, ['web-research', '联网检索助手']],
 ];
 
+const BAJO_FEATURED_SKILL_KEYWORDS: Array<[number, string[]]> = [
+  [20, ['a股', '股票', '证券', '投资', '基金', 'etf', '可转债', '财报', '持仓', '估值', '宏观', 'stock', 'share', 'market', 'fund', 'portfolio', 'valuation', 'financial']],
+  [30, ['浏览器操控', '浏览器', 'browser-control', 'browser']],
+  [31, ['联网检索', '联网', 'web-research', 'web research']],
+];
+
+function normalizeFeaturedSkillKey(value: string): string {
+  return value.trim().toLowerCase().replace(/\s+/g, '');
+}
+
 const BAJO_FEATURED_SKILL_RANKS = BAJO_FEATURED_SKILL_ALIASES.reduce<Record<string, number>>(
   (acc, [rank, aliases]) => {
     for (const alias of aliases) {
-      acc[alias.trim().toLowerCase()] = rank;
+      acc[normalizeFeaturedSkillKey(alias)] = rank;
     }
     return acc;
   },
@@ -134,14 +144,26 @@ function getFeaturedSkillRank(skill: Skill): number {
     skill.id,
     skill.name,
     displaySkill.name,
+    skill.description,
+    displaySkill.description,
+    skill.source,
     skill.baseDir?.split(/[\\/]/).filter(Boolean).pop(),
     skill.filePath?.split(/[\\/]/).filter(Boolean).at(-2),
+    skill.baseDir,
+    skill.filePath,
   ];
 
   for (const candidate of candidates) {
-    const key = (candidate || '').trim().toLowerCase();
+    const key = normalizeFeaturedSkillKey(candidate || '');
     if (key && BAJO_FEATURED_SKILL_RANKS[key] !== undefined) {
       return BAJO_FEATURED_SKILL_RANKS[key];
+    }
+  }
+
+  const searchable = normalizeFeaturedSkillKey(candidates.filter(Boolean).join(' '));
+  for (const [rank, keywords] of BAJO_FEATURED_SKILL_KEYWORDS) {
+    if (keywords.some((keyword) => searchable.includes(normalizeFeaturedSkillKey(keyword)))) {
+      return rank;
     }
   }
 
